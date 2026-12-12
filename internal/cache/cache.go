@@ -34,6 +34,16 @@ type CacheManager struct {
 	migrator *Migrator
 }
 
+// CacheMetadata holds temporal coverage and sync metadata for a cached repository dataset.
+type CacheMetadata struct {
+	// LastFetched is the timestamp when the cache file was last refreshed from the GitHub API.
+	LastFetched time.Time
+	// EarliestCreatedAt is the earliest PR creation date (or requested historical horizon) covered by this cache.
+	EarliestCreatedAt time.Time
+	// FullHistory indicates whether the cache has fetched all available PRs back to the start of the repository.
+	FullHistory bool
+}
+
 // CachedData represents the root envelope structure persisted to JSON on disk.
 type CachedData struct {
 	// Version indicates the semantic package version of this cache file.
@@ -42,6 +52,10 @@ type CachedData struct {
 	Repo string `json:"repo"`
 	// LastFetched is the timestamp when the cache file was last refreshed from the GitHub API.
 	LastFetched time.Time `json:"last_fetched"`
+	// EarliestCreatedAt is the earliest PR creation date (or requested historical horizon) covered by this cache.
+	EarliestCreatedAt time.Time `json:"earliest_created_at,omitempty"`
+	// FullHistory indicates whether the cache has fetched all available PRs back to the start of the repository.
+	FullHistory bool `json:"full_history,omitempty"`
 	// PRs is the slice of processed PR records stored in this cache entry.
 	PRs []metrics.ProcessedPR `json:"prs"`
 }
@@ -78,6 +92,16 @@ func (cm *CacheManager) getFilePath(repo string) string {
 // If the file is corrupted, requires an API refresh, or was created by a future version,
 // an appropriate sentinel error is returned.
 func (cm *CacheManager) Load(repo string) ([]metrics.ProcessedPR, time.Time, error) {
+	prs, meta, err := cm.LoadWithMetadata(repo)
+	return prs, meta.LastFetched, err
+}
+
+// LoadWithMetadata reads and deserializes cached PR data along with its temporal coverage metadata.
+//
+// If the cache file does not exist, it returns (nil, CacheMetadata{}, nil) without error.
+// If the file is outdated and migratable, it automatically migrates and updates the file on disk.
+// For existing cache files missing EarliestCreatedAt, the bound is synthesized from the oldest cached PR.
+func (cm *CacheManager) LoadWithMetadata(repo string) ([]metrics.ProcessedPR, CacheMetadata, error) {
 	cm.mu.RLock()
 	filePath := cm.getFilePath(repo)
 	data, err := os.ReadFile(filePath)
@@ -85,30 +109,30 @@ func (cm *CacheManager) Load(repo string) ([]metrics.ProcessedPR, time.Time, err
 
 	if err != nil {
 		if os.IsNotExist(err) {
-			return nil, time.Time{}, nil
+			return nil, CacheMetadata{}, nil
 		}
-		return nil, time.Time{}, err
+		return nil, CacheMetadata{}, err
 	}
 
 	ver, _, status, err := DetectVersion(data)
 	if err != nil {
-		return nil, time.Time{}, err
+		return nil, CacheMetadata{}, err
 	}
 
 	switch status {
 	case StatusCurrent:
 		var cached CachedData
 		if err := json.Unmarshal(data, &cached); err != nil {
-			return nil, time.Time{}, fmt.Errorf("%w: %v", ErrCacheCorrupt, err)
+			return nil, CacheMetadata{}, fmt.Errorf("%w: %v", ErrCacheCorrupt, err)
 		}
-		return cached.PRs, cached.LastFetched, nil
+		return cached.PRs, extractMetadata(cached), nil
 
 	case StatusFuture:
-		return nil, time.Time{}, fmt.Errorf("%w (file version %s is newer than current %s)", ErrCacheFutureVersion, ver, CurrentVersion)
+		return nil, CacheMetadata{}, fmt.Errorf("%w (file version %s is newer than current %s)", ErrCacheFutureVersion, ver, CurrentVersion)
 
 	case StatusOutdated:
 		if !cm.migrator.CanMigrate(ver) {
-			return nil, time.Time{}, fmt.Errorf("%w (version %s cannot be migrated to %s)", ErrCacheRequiresRefresh, ver, CurrentVersion)
+			return nil, CacheMetadata{}, fmt.Errorf("%w (version %s cannot be migrated to %s)", ErrCacheRequiresRefresh, ver, CurrentVersion)
 		}
 
 		// Perform automatic migration under write lock
@@ -118,43 +142,60 @@ func (cm *CacheManager) Load(repo string) ([]metrics.ProcessedPR, time.Time, err
 		// Re-read file under write lock to avoid race conditions
 		freshData, err := os.ReadFile(filePath)
 		if err != nil {
-			return nil, time.Time{}, err
+			return nil, CacheMetadata{}, err
 		}
 
 		freshVer, _, _, err := DetectVersion(freshData)
 		if err != nil {
-			return nil, time.Time{}, err
+			return nil, CacheMetadata{}, err
 		}
 
 		migratedData, err := cm.migrator.Migrate(freshData, freshVer, CurrentVersion)
 		if err != nil {
-			return nil, time.Time{}, err
+			return nil, CacheMetadata{}, err
 		}
 
 		var cached CachedData
 		if err := json.Unmarshal(migratedData, &cached); err != nil {
-			return nil, time.Time{}, fmt.Errorf("%w after migration: %v", ErrCacheCorrupt, err)
+			return nil, CacheMetadata{}, fmt.Errorf("%w after migration: %v", ErrCacheCorrupt, err)
 		}
 
 		// Save migrated file back to disk
 		//nolint:gosec // filePath is constrained to baseDir via getFilePath
 		if err := os.WriteFile(filePath, migratedData, 0o600); err != nil {
-			return nil, time.Time{}, fmt.Errorf("failed to save migrated cache: %w", err)
+			return nil, CacheMetadata{}, fmt.Errorf("failed to save migrated cache: %w", err)
 		}
 
-		return cached.PRs, cached.LastFetched, nil
+		return cached.PRs, extractMetadata(cached), nil
 
 	default:
-		return nil, time.Time{}, ErrCacheCorrupt
+		return nil, CacheMetadata{}, ErrCacheCorrupt
+	}
+}
+
+func extractMetadata(cached CachedData) CacheMetadata {
+	earliest := cached.EarliestCreatedAt
+	if earliest.IsZero() && len(cached.PRs) > 0 {
+		earliest = earliestPRCreatedAt(cached.PRs)
+	}
+	return CacheMetadata{
+		LastFetched:       cached.LastFetched,
+		EarliestCreatedAt: earliest,
+		FullHistory:       cached.FullHistory,
 	}
 }
 
 // Save writes and serializes the provided slice of processed PRs to disk for the given repository.
 // It automatically creates any missing parent directories, tags the file with CurrentVersion,
-// records the current timestamp as LastFetched, and uses an atomic write pattern (staging to a
-// temporary file in the cache directory, flushing buffers, and atomically renaming over the destination path)
-// to prevent cache corruption from concurrent processes or unexpected interruptions.
+// records the current timestamp as LastFetched, computes EarliestCreatedAt from prs, and uses
+// an atomic write pattern to prevent cache corruption.
 func (cm *CacheManager) Save(repo string, prs []metrics.ProcessedPR) error {
+	return cm.SaveWithMetadata(repo, prs, CacheMetadata{})
+}
+
+// SaveWithMetadata writes and serializes processed PRs along with explicit historical coverage metadata.
+// EarliestCreatedAt is set to the earliest non-zero timestamp among meta.EarliestCreatedAt and the PR slice.
+func (cm *CacheManager) SaveWithMetadata(repo string, prs []metrics.ProcessedPR, meta CacheMetadata) error {
 	cm.mu.Lock()
 	defer cm.mu.Unlock()
 
@@ -162,12 +203,19 @@ func (cm *CacheManager) Save(repo string, prs []metrics.ProcessedPR) error {
 		return fmt.Errorf("failed to create cache directory: %w", err)
 	}
 
+	earliest := earliestPRCreatedAt(prs)
+	if !meta.EarliestCreatedAt.IsZero() && (earliest.IsZero() || meta.EarliestCreatedAt.Before(earliest)) {
+		earliest = meta.EarliestCreatedAt
+	}
+
 	filePath := cm.getFilePath(repo)
 	cached := CachedData{
-		Version:     CurrentVersion,
-		Repo:        repo,
-		LastFetched: time.Now(),
-		PRs:         prs,
+		Version:           CurrentVersion,
+		Repo:              repo,
+		LastFetched:       time.Now(),
+		EarliestCreatedAt: earliest,
+		FullHistory:       meta.FullHistory,
+		PRs:               prs,
 	}
 
 	data, err := json.MarshalIndent(cached, "", "  ")
@@ -235,14 +283,16 @@ func (cm *CacheManager) GetBaseDir() string {
 
 // CacheEntryInfo summarizes a single cached repository entry stored on disk.
 type CacheEntryInfo struct {
-	Repo         string      `json:"repo"`
-	FilePath     string      `json:"file_path"`
-	SizeBytes    int64       `json:"size_bytes"`
-	PRCount      int         `json:"pr_count"`
-	LastFetched  time.Time   `json:"last_fetched"`
-	Version      string      `json:"version"`
-	Status       CacheStatus `json:"status"`
-	IsMigratable bool        `json:"is_migratable"`
+	Repo              string      `json:"repo"`
+	FilePath          string      `json:"file_path"`
+	SizeBytes         int64       `json:"size_bytes"`
+	PRCount           int         `json:"pr_count"`
+	LastFetched       time.Time   `json:"last_fetched"`
+	EarliestCreatedAt time.Time   `json:"earliest_created_at,omitempty"`
+	FullHistory       bool        `json:"full_history,omitempty"`
+	Version           string      `json:"version"`
+	Status            CacheStatus `json:"status"`
+	IsMigratable      bool        `json:"is_migratable"`
 }
 
 // ListEntries scans the cache directory and returns metadata for all cached repository entries.
@@ -283,11 +333,16 @@ func (cm *CacheManager) ListEntries() ([]CacheEntryInfo, error) {
 
 		var prCount int
 		var lastFetched time.Time
+		var earliestCreatedAt time.Time
+		var fullHistory bool
 		if status != StatusCorrupt {
 			var cached CachedData
 			if err := json.Unmarshal(data, &cached); err == nil {
 				prCount = len(cached.PRs)
 				lastFetched = cached.LastFetched
+				meta := extractMetadata(cached)
+				earliestCreatedAt = meta.EarliestCreatedAt
+				fullHistory = meta.FullHistory
 				if repoName == "" {
 					repoName = cached.Repo
 				}
@@ -299,14 +354,16 @@ func (cm *CacheManager) ListEntries() ([]CacheEntryInfo, error) {
 		}
 
 		results = append(results, CacheEntryInfo{
-			Repo:         repoName,
-			FilePath:     fullPath,
-			SizeBytes:    info.Size(),
-			PRCount:      prCount,
-			LastFetched:  lastFetched,
-			Version:      ver,
-			Status:       status,
-			IsMigratable: cm.migrator.CanMigrate(ver),
+			Repo:              repoName,
+			FilePath:          fullPath,
+			SizeBytes:         info.Size(),
+			PRCount:           prCount,
+			LastFetched:       lastFetched,
+			EarliestCreatedAt: earliestCreatedAt,
+			FullHistory:       fullHistory,
+			Version:           ver,
+			Status:            status,
+			IsMigratable:      cm.migrator.CanMigrate(ver),
 		})
 	}
 
@@ -528,4 +585,41 @@ func MergePRs(existing, incoming []metrics.ProcessedPR) []metrics.ProcessedPR {
 	}
 
 	return result
+}
+
+// earliestPRCreatedAt returns the earliest non-zero CreatedAt timestamp across a slice of PRs.
+func earliestPRCreatedAt(prs []metrics.ProcessedPR) time.Time {
+	var earliest time.Time
+	for _, pr := range prs {
+		if pr.CreatedAt.IsZero() {
+			continue
+		}
+		if earliest.IsZero() || pr.CreatedAt.Before(earliest) {
+			earliest = pr.CreatedAt
+		}
+	}
+	return earliest
+}
+
+// MergeMetadata combines existing and incoming cache metadata along with the merged PR slice,
+// preserving the broadest historical coverage (earliest CreatedAt bound and FullHistory flag).
+func MergeMetadata(existing, incoming CacheMetadata, mergedPRs []metrics.ProcessedPR) CacheMetadata {
+	earliest := earliestPRCreatedAt(mergedPRs)
+	if !existing.EarliestCreatedAt.IsZero() && (earliest.IsZero() || existing.EarliestCreatedAt.Before(earliest)) {
+		earliest = existing.EarliestCreatedAt
+	}
+	if !incoming.EarliestCreatedAt.IsZero() && (earliest.IsZero() || incoming.EarliestCreatedAt.Before(earliest)) {
+		earliest = incoming.EarliestCreatedAt
+	}
+
+	lastFetched := existing.LastFetched
+	if !incoming.LastFetched.IsZero() {
+		lastFetched = incoming.LastFetched
+	}
+
+	return CacheMetadata{
+		LastFetched:       lastFetched,
+		EarliestCreatedAt: earliest,
+		FullHistory:       existing.FullHistory || incoming.FullHistory,
+	}
 }

@@ -407,18 +407,19 @@ func FetchAndProcessPRs(opts metrics.FilterOptions) ([]metrics.ProcessedPR, erro
 
 	var cachedPRs []metrics.ProcessedPR
 	var cacheMgr *cache.CacheManager
-	var lastFetched time.Time
+	var cacheMeta cache.CacheMetadata
 
 	if !opts.NoCache {
 		mgr, err := cache.NewCacheManager()
 		if err == nil {
 			cacheMgr = mgr
 			logCmdVerbose("Checking local disk cache for %s...", repoFullName)
-			loaded, ts, err := mgr.Load(repoFullName)
+			loaded, meta, err := mgr.LoadWithMetadata(repoFullName)
 			if err == nil && len(loaded) > 0 {
 				cachedPRs = loaded
-				lastFetched = ts
-				logCmdVerbose("Cache hit: loaded %d cached PRs (last synced: %s)", len(cachedPRs), ts.Format("2006-01-02 15:04:05"))
+				cacheMeta = meta
+				logCmdVerbose("Cache hit: loaded %d cached PRs (last synced: %s, earliest: %s, full history: %v)",
+					len(cachedPRs), meta.LastFetched.Format("2006-01-02 15:04:05"), meta.EarliestCreatedAt.Format("2006-01-02"), meta.FullHistory)
 			} else if err != nil {
 				if errors.Is(err, cache.ErrCacheRequiresRefresh) {
 					fmt.Fprintf(os.Stderr, "Notice: Local cache for %s was created with an older schema and requires re-sync. Refreshing from GitHub API...\n", repoFullName)
@@ -462,8 +463,14 @@ func FetchAndProcessPRs(opts metrics.FilterOptions) ([]metrics.ProcessedPR, erro
 		defer sp.Stop()
 	}
 
-	// Fetch fresh PRs from GitHub GraphQL with delta sync and rate limit safety
-	nodes, err := client.FetchPRsDelta(repo.Owner, repo.Name, opts.Since, lastFetched, 2000)
+	// Fetch fresh PRs from GitHub GraphQL with cache-horizon-aware delta sync and backfill
+	fetchRes, err := client.FetchPRsWithOptions(repo.Owner, repo.Name, api.FetchOptions{
+		Since:            opts.Since,
+		LastUpdated:      cacheMeta.LastFetched,
+		CacheEarliest:    cacheMeta.EarliestCreatedAt,
+		CacheFullHistory: cacheMeta.FullHistory,
+		MaxPRs:           2000,
+	})
 	if sp != nil {
 		sp.Stop()
 	}
@@ -476,6 +483,7 @@ func FetchAndProcessPRs(opts metrics.FilterOptions) ([]metrics.ProcessedPR, erro
 		return nil, err
 	}
 
+	nodes := fetchRes.Nodes
 	logCmdVerbose("Processing and calculating lifecycle metrics for %d freshly fetched PRs...", len(nodes))
 	var freshPRs []metrics.ProcessedPR
 	for _, node := range nodes {
@@ -485,9 +493,20 @@ func FetchAndProcessPRs(opts metrics.FilterOptions) ([]metrics.ProcessedPR, erro
 	allPRs := cache.MergePRs(cachedPRs, freshPRs)
 	logCmdVerbose("PR dataset merged: %d total PRs (%d from cache + %d fresh from API)", len(allPRs), len(cachedPRs), len(freshPRs))
 
-	if cacheMgr != nil && len(freshPRs) > 0 {
-		logCmdVerbose("Saving %d PR records to local cache...", len(allPRs))
-		if saveErr := cacheMgr.Save(repoFullName, allPRs); saveErr != nil {
+	incomingMeta := cache.CacheMetadata{
+		LastFetched: time.Now(),
+		FullHistory: fetchRes.ReachedEndOfRepo,
+	}
+	if fetchRes.ReachedSince && !opts.Since.IsZero() {
+		incomingMeta.EarliestCreatedAt = opts.Since
+	}
+	mergedMeta := cache.MergeMetadata(cacheMeta, incomingMeta, allPRs)
+	horizonExpanded := mergedMeta.FullHistory != cacheMeta.FullHistory || !mergedMeta.EarliestCreatedAt.Equal(cacheMeta.EarliestCreatedAt)
+
+	if cacheMgr != nil && (len(freshPRs) > 0 || (len(allPRs) > 0 && horizonExpanded)) {
+		logCmdVerbose("Saving %d PR records to local cache (earliest: %s, full history: %v)...",
+			len(allPRs), mergedMeta.EarliestCreatedAt.Format("2006-01-02"), mergedMeta.FullHistory)
+		if saveErr := cacheMgr.SaveWithMetadata(repoFullName, allPRs, mergedMeta); saveErr != nil {
 			logCmdVerbose("Warning: cache write failed: %v", saveErr)
 		} else {
 			logCmdVerbose("Local cache saved successfully.")
