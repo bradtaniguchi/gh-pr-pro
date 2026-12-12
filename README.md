@@ -4,17 +4,56 @@
 [![Downloads](https://img.shields.io/github/downloads/bradtaniguchi/gh-pr-pro/total)](https://github.com/bradtaniguchi/gh-pr-pro/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-Github CLI extension to provide extensive pull request metrics, with built in caching, csv/json/text output with extensive filtering.
+**Local-first GitHub CLI extension for PR analytics** — merge & review cycle times, CI failure rates, rework, reviewer workload, and persistent disk caching.
 
-> [!WARNING]
-> **API Rate Limits & 10-Second Request Timeout**: Analyzing large repositories or expansive historical time ranges queries GitHub's GraphQL API. Queries are subject to GitHub's primary point quotas (check anytime with `gh api rate_limit`) and a strict **10-second per-request execution timeout** on GitHub's backend. `gh-pr-pro` defaults to `--page-size 25` and uses local disk caching to prevent timeouts and preserve quota. See [Rate Limits & GraphQL Query Economics](#rate-limits--graphql-query-economics) for details and tuning guidance.
+```bash
+gh extension install bradtaniguchi/gh-pr-pro
+gh pr-pro overview --past 30d
+```
+
+```text
+📊 PR Analytics Overview (2026-08-01 to 2026-08-31)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+Total PRs Analyzed: 142
+
+⏱️  LIFECYCLE & TIMING (p50 / p90 / Mean)
+  • Time to Merge (Cycle Time):   14.2h / 48.5h / 21.3h
+  • Time to First Review (TTFR):  2.1h / 11.4h / 3.6h
+  • Draft Status Duration:        6.5h / 28.0h / 10.2h
+
+🚦 QUALITY & CI HEALTH
+  • PRs with CI Failures:         18.3%
+  • Avg Review Roundtrips:        1.8 revisions
+  • Unreviewed / Self-Merged:     4.2%
+
+📦 CODE & COMPLEXITY
+  • Avg Total Diff per PR:        248 lines
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+```
+
+---
+
+## Why `gh-pr-pro`?
+
+* **Free, local-first alternative to paid engineering-metrics SaaS**: No per-seat fees, no servers to host, and no third-party OAuth apps requesting org-wide access. Runs directly with your existing `gh` CLI authentication—including on private and enterprise repositories.
+* **Instant bottleneck visibility for Engineering Managers & Tech Leads**: Measure cycle time, Time to First Review (TTFR), draft stagnation, CI flakiness, review rework, and team review balance in seconds before sprint retros or quarterly reviews.
+* **Fast & resilient with incremental disk caching**: Merged and closed PRs are cached locally (`~/.cache/gh-pr-pro/`). Repeated queries over months of history sync via deltas with minimal GitHub API calls.
+* **Built for AI Coding Agents & Data Pipelines**: Native `--json`, `--csv`, `--tsv`, and `--markdown` output makes it easy to feed structured PR metrics into AI coding agents, scheduled GitHub Actions digests, DuckDB, or Pandas.
 
 ---
 
 ## Installation
 
+Requires [GitHub CLI (`gh`)](https://cli.github.com/) authenticated with `gh auth login`.
+
 ```bash
 gh extension install bradtaniguchi/gh-pr-pro
+```
+
+To upgrade to the latest release:
+
+```bash
+gh extension upgrade pr-pro
 ```
 
 ---
@@ -22,30 +61,35 @@ gh extension install bradtaniguchi/gh-pr-pro
 ## Quick Start
 
 ```bash
-# 1. How long do PRs take to merge over the past 90 days? (Grouped by month)
+# 1. Full executive summary across all metrics (default: past 30 days)
+gh pr-pro overview --past 30d
+
+# 2. How long do PRs take to merge over the past 90 days? (Grouped by month)
 gh pr-pro time merge --past 90d --group-by month
 
-# 2. Check reviewer turnaround times for the last 30 days (CSV format)
+# 3. Check reviewer turnaround times for the last 30 days (CSV format)
 gh pr-pro time review --past 30d --group-by reviewer --csv
 
-# 3. Analyze how long PRs sit in draft status
+# 4. Analyze how long PRs sit in draft status
 gh pr-pro time draft --past 6m --group-by author
 
-# 4. Inspect CI/CD failure rates and retries on main
+# 5. Inspect CI/CD failure rates and retries on main
 gh pr-pro quality ci --past 60d --base main
 
-# 5. Review workload and team review balance
+# 6. Review workload and team review balance
 gh pr-pro team reviews --past 90d
 
-# 6. Full executive summary across all metrics
-gh pr-pro overview --past 30d
+# 7. Analyze any remote repository without cloning it
+gh pr-pro overview -R cli/cli --past 30d
 ```
 
 ---
 
 ## AI Agent & Automation Guidance
 
-When invoking `gh-pr-pro` from an AI coding agent, CI workflow, or automation script:
+`gh-pr-pro` is designed to work cleanly with AI coding agents (e.g., Claude Code, Cursor, Antigravity), CI workflows, and automation scripts. For example, ask your agent: *"Run `gh pr-pro` to diagnose our PR review bottlenecks and CI failure rate over the past 90 days."*
+
+When invoking `gh-pr-pro` programmatically:
 
 * **Executive Scorecard**: Prefer `gh pr-pro overview --past 30d --json` for a high-level summary covering cycle times, review latency, CI stability, and team velocity rather than exporting raw records.
 * **Domain Subcommands**: Query purpose-built subcommands with `--json` for structured metrics:
@@ -447,6 +491,9 @@ group_key,count,p50,p75,p90,p95,p99,mean,min,max,unit
 ---
 
 ## Rate Limits & GraphQL Query Economics
+
+> [!WARNING]
+> **API Rate Limits & 10-Second Request Timeout**: Analyzing large repositories or expansive historical time ranges queries GitHub's GraphQL API. Queries are subject to GitHub's primary point quotas (check anytime with `gh api rate_limit`) and a strict **10-second per-request execution timeout** on GitHub's backend. `gh-pr-pro` defaults to `--page-size 25` and uses local disk caching to prevent timeouts and preserve quota.
 
 GitHub's GraphQL API uses a **point-based rate limit system** and enforces strict backend execution time limits:
 
