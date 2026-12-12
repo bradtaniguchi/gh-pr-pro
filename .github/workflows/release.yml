@@ -98,8 +98,9 @@ jobs:
         with:
           go_version_file: go.mod
           release_tag: ${{ inputs.tag || github.ref_name }}
-          # Outer single quotes and inner double quotes preserve ldflags arguments verbatim across subshell invocations
-          go_build_options: '-ldflags="-s -w -X github.com/brad/gh-pr-pro/internal/version.Version=${{ inputs.tag || github.ref_name }}"'
+          # cli/gh-extension-precompile@v2 passes "${GO_BUILD_OPTIONS}" double-quoted as a single argv to `go build`,
+          # so inner double quotes around -ldflags would be passed literally and rejected by Go's flag parser.
+          go_build_options: '-ldflags=-s -w -X github.com/brad/gh-pr-pro/internal/version.Version=${{ inputs.tag || github.ref_name }}'
 
       - name: Generate and publish categorized release notes
         env:
