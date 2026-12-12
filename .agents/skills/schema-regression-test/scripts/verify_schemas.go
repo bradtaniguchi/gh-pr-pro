@@ -60,12 +60,12 @@ func main() {
 		fmt.Println("✓ Text Table Format renders successfully")
 	}
 
-	// Test 6: Raw Dataset Export CSV Schema (23 columns)
+	// Test 6: Raw Dataset Export CSV Schema (25 columns)
 	if err := verifyRawExportCSV(); err != nil {
 		fmt.Printf("✗ Raw Export CSV Schema: %v\n", err)
 		failed = true
 	} else {
-		fmt.Println("✓ Raw Export CSV Schema conforms to 23-column data streamer contract")
+		fmt.Println("✓ Raw Export CSV Schema conforms to 25-column data streamer contract")
 	}
 
 	// Test 7: Raw Dataset Export JSON Schema
@@ -289,6 +289,7 @@ func verifyRawExportCSV() error {
 		"ttm_hours", "ttfr_hours", "draft_hours",
 		"additions", "deletions", "changed_files", "commit_count", "size_category",
 		"had_ci_failure", "ci_failed_runs", "reviews_count", "review_roundtrips", "labels",
+		"bot_reviews_count", "time_to_first_bot_review_seconds",
 	}
 
 	if !reflect.DeepEqual(records[0], expectedHeader) {

@@ -145,6 +145,9 @@ Available on metric domain commands (`time`, `quality`, `code`, `team`), `overvi
 | `--min-lines` / `--max-lines` | | `0` | Filter PRs by total diff size (additions + deletions) threshold |
 | `--min-files` / `--max-files` | | `0` | Filter PRs by modified file count threshold |
 | `--search` | `-S` | `""` | Search keywords in PR title, body, or head branch |
+| `--bots` | | `exclude` | Handle bot reviews in metrics and filters: `exclude` (default, human-only), `include` (human + bot), or `only` (bot reviews only) |
+| `--bot-users` | | `""` | Comma-separated extra reviewer usernames to classify as bots (e.g., `merge-watch,ci-bot`) |
+| `--bot-pattern` | | `""` | Regular expression pattern to classify matching reviewer usernames as bots (e.g., `-bot$\|^svc-`) |
 
 #### Aggregation & Grouping Flags
 | Flag | Short | Default | Description |
@@ -358,10 +361,12 @@ gh pr-pro team throughput --past 1y --group-by month
 ```
 
 #### `team reviews`
-Analyzes review workload distribution across team members.
+Analyzes review workload distribution across team members. Supports `--bots <exclude|include|only>`, `--bot-users`, and `--bot-pattern` to exclude custom automation accounts or measure AI/bot reviewer coverage and latency.
 
 ```bash
 gh pr-pro team reviews --past 90d
+gh pr-pro team reviews --past 90d --bots only
+gh pr-pro time review --past 30d --bot-users merge-watch --bots exclude
 ```
 
 #### `team unreviewed`

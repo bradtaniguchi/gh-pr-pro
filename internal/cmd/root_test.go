@@ -171,6 +171,50 @@ func TestParseFilterOptions(t *testing.T) {
 			},
 		},
 		{
+			name: "bot review flags valid",
+			args: []string{
+				"--bots", "only",
+				"--bot-users", "merge-watch,ci-bot",
+				"--bot-pattern", "-bot$",
+			},
+			validateOpts: func(t *testing.T, opts metricsFilterOptionsHelper, err error) {
+				if err != nil {
+					t.Fatalf("unexpected error: %v", err)
+				}
+				if opts.Bots != "only" {
+					t.Errorf("expected Bots=only, got %s", opts.Bots)
+				}
+				if opts.BotUsers != "merge-watch,ci-bot" {
+					t.Errorf("expected BotUsers=merge-watch,ci-bot, got %s", opts.BotUsers)
+				}
+				if opts.BotPattern != "-bot$" {
+					t.Errorf("expected BotPattern=-bot$, got %s", opts.BotPattern)
+				}
+			},
+		},
+		{
+			name: "invalid bots mode",
+			args: []string{
+				"--bots", "invalid",
+			},
+			validateOpts: func(t *testing.T, opts metricsFilterOptionsHelper, err error) {
+				if err == nil {
+					t.Errorf("expected error for invalid --bots mode, got nil")
+				}
+			},
+		},
+		{
+			name: "invalid bot-pattern regex",
+			args: []string{
+				"--bot-pattern", "[unclosed",
+			},
+			validateOpts: func(t *testing.T, opts metricsFilterOptionsHelper, err error) {
+				if err == nil {
+					t.Errorf("expected error for invalid --bot-pattern regex, got nil")
+				}
+			},
+		},
+		{
 			name: "invalid since date format",
 			args: []string{
 				"--since", "invalid-date",
@@ -244,6 +288,7 @@ func TestScopedFlagRegistration(t *testing.T) {
 		"search", "author", "reviewer", "assignee", "review-requested",
 		"state", "draft", "review-state", "label", "base", "head", "milestone",
 		"checks", "has-conflicts", "min-lines", "max-lines", "min-files", "max-files",
+		"bots", "bot-users", "bot-pattern",
 	}
 
 	for _, flagName := range prFilterFlags {
@@ -486,6 +531,9 @@ type metricsFilterOptionsHelper = struct {
 	MinFiles        int
 	MaxFiles        int
 	HasConflicts    string
+	Bots            string
+	BotUsers        string
+	BotPattern      string
 }
 
 func TestFetchAndProcessPRs(t *testing.T) {

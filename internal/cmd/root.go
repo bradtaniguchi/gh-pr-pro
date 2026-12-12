@@ -51,6 +51,9 @@ var (
 	flagMinFiles        int
 	flagMaxFiles        int
 	flagConflicts       string
+	flagBots            string
+	flagBotUsers        string
+	flagBotPattern      string
 	flagVerbose         bool
 	flagPageSize        int
 )
@@ -172,6 +175,9 @@ func attachFilterFlags(cmd *cobra.Command) {
 	cmd.PersistentFlags().IntVar(&flagMaxLines, "max-lines", 0, "Filter PRs with total diff size (additions + deletions) less than or equal to N lines")
 	cmd.PersistentFlags().IntVar(&flagMinFiles, "min-files", 0, "Filter PRs modifying greater than or equal to N files")
 	cmd.PersistentFlags().IntVar(&flagMaxFiles, "max-files", 0, "Filter PRs modifying less than or equal to N files")
+	cmd.PersistentFlags().StringVar(&flagBots, "bots", "exclude", "How to handle bot reviews in metrics and filters: 'exclude' (default, human-only), 'include' (human + bot), or 'only' (bot reviews only)")
+	cmd.PersistentFlags().StringVar(&flagBotUsers, "bot-users", "", "Comma-separated extra reviewer usernames to classify as bots (e.g., 'merge-watch,ci-bot')")
+	cmd.PersistentFlags().StringVar(&flagBotPattern, "bot-pattern", "", "Regular expression pattern to classify matching reviewer usernames as bots (e.g., '-bot$|^svc-')")
 }
 
 // attachOutputFlags registers serialization, formatting, and aggregation breakdown flags on a command.
@@ -281,6 +287,15 @@ func ParseFilterOptions(cmd *cobra.Command) (metrics.FilterOptions, error) {
 	if hasConflicts == "" {
 		hasConflicts = "all"
 	}
+	bots, err := metrics.ValidateBotsMode(getStringFlag(cmd, "bots"))
+	if err != nil {
+		return metrics.FilterOptions{}, err
+	}
+	botUsers := getStringFlag(cmd, "bot-users")
+	botPattern := getStringFlag(cmd, "bot-pattern")
+	if _, err := metrics.NewBotMatcher(botUsers, botPattern); err != nil {
+		return metrics.FilterOptions{}, err
+	}
 	groupBy := getStringFlag(cmd, "group-by")
 	if groupBy == "" {
 		groupBy = "none"
@@ -312,6 +327,9 @@ func ParseFilterOptions(cmd *cobra.Command) (metrics.FilterOptions, error) {
 		MinFiles:        getIntFlag(cmd, "min-files"),
 		MaxFiles:        getIntFlag(cmd, "max-files"),
 		HasConflicts:    hasConflicts,
+		Bots:            bots,
+		BotUsers:        botUsers,
+		BotPattern:      botPattern,
 		Verbose:         getBoolFlag(cmd, "verbose"),
 		PageSize:        pageSize,
 	}

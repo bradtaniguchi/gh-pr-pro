@@ -29,9 +29,9 @@ group_key,count,p50,p75,p90,p95,p99,mean,min,max,unit
 *(Delimiter is `,` for CSV and `\t` for TSV).*
 
 ### 2. Raw Dataset Export CSV Header Invariant
-The raw export streamer (`gh pr-pro export --csv`) MUST output exactly 23 standard columns in this exact sequence:
+The raw export streamer (`gh pr-pro export --csv`) MUST output exactly 25 standard columns in this exact sequence:
 ```text
-number,title,author,state,is_draft,created_at,ready_for_review_at,first_reviewed_at,merged_at,closed_at,ttm_hours,ttfr_hours,draft_hours,additions,deletions,changed_files,commit_count,size_category,had_ci_failure,ci_failed_runs,reviews_count,review_roundtrips,labels
+number,title,author,state,is_draft,created_at,ready_for_review_at,first_reviewed_at,merged_at,closed_at,ttm_hours,ttfr_hours,draft_hours,additions,deletions,changed_files,commit_count,size_category,had_ci_failure,ci_failed_runs,reviews_count,review_roundtrips,labels,bot_reviews_count,time_to_first_bot_review_seconds
 ```
 
 ### 3. Duration Unit Conversion Invariant
@@ -69,7 +69,7 @@ The tool will exercise `RenderOutput` and `RenderRawExport` across all 5 formats
 - [x] JSON encodes properly and unmarshals into the expected contract types
 - [x] Markdown tables contain valid GFM header rows and pipes
 - [x] Text tables contain ANSI box-drawing borders and headers
-- [x] Raw export CSV headers contain all 23 required fields
+- [x] Raw export CSV headers contain all 25 required fields
 
 ---
 

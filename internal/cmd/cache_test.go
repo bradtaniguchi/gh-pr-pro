@@ -115,25 +115,25 @@ func TestCacheStatusAndMigrateExecution(t *testing.T) {
 		t.Fatalf("expected 2 entries, got %d", len(entries))
 	}
 
-	// Test dry-run migration
+	// Pre-v0.3.0 legacy caches cannot be migrated offline (bot reviews were discarded on ingest),
+	// so MigrateAll skips them and leaves them as outdated (requiring API refresh).
 	migratedCount, err := cm.MigrateAll(true)
 	if err != nil {
 		t.Fatalf("dry-run MigrateAll failed: %v", err)
 	}
-	if migratedCount != 1 {
-		t.Errorf("expected 1 migratable entry in dry run, got %d", migratedCount)
+	if migratedCount != 0 {
+		t.Errorf("expected 0 migratable entries in dry run for pre-v0.3.0 cache, got %d", migratedCount)
 	}
 
-	// Test actual migration
 	migratedCount, err = cm.MigrateAll(false)
 	if err != nil {
 		t.Fatalf("actual MigrateAll failed: %v", err)
 	}
-	if migratedCount != 1 {
-		t.Errorf("expected 1 migrated entry, got %d", migratedCount)
+	if migratedCount != 0 {
+		t.Errorf("expected 0 migrated entries for pre-v0.3.0 cache, got %d", migratedCount)
 	}
 
-	// Verify migrated file is now current
+	// Verify legacy file remains outdated and non-migratable (cleared via cache clean --outdated or auto-refresh)
 	entries, _ = cm.ListEntries()
 	var oldRepoEntry *cache.CacheEntryInfo
 	for _, e := range entries {
@@ -142,8 +142,8 @@ func TestCacheStatusAndMigrateExecution(t *testing.T) {
 			break
 		}
 	}
-	if oldRepoEntry == nil || oldRepoEntry.Version != cache.CurrentVersion || oldRepoEntry.Status != cache.StatusCurrent {
-		t.Errorf("expected old/repo to be current %s, got %+v", cache.CurrentVersion, oldRepoEntry)
+	if oldRepoEntry == nil || oldRepoEntry.Version != cache.LegacyVersion || oldRepoEntry.Status != cache.StatusOutdated || oldRepoEntry.IsMigratable {
+		t.Errorf("expected old/repo to remain outdated non-migratable %s, got %+v", cache.LegacyVersion, oldRepoEntry)
 	}
 
 	// Test ClearCorrupt

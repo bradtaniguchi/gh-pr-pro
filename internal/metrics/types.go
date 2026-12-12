@@ -14,6 +14,8 @@ type ReviewerAction struct {
 	SubmittedAt time.Time `json:"submitted_at"`
 	// ResponseTimeSeconds is the duration in seconds between when the PR became ready for review and when this review was submitted.
 	ResponseTimeSeconds float64 `json:"response_time_seconds"`
+	// IsBot indicates whether this review was submitted by a bot or automated reviewer account.
+	IsBot bool `json:"is_bot,omitempty"`
 }
 
 // ProcessedPR represents a fully calculated, normalized, and enriched pull request record.
@@ -120,13 +122,19 @@ type ProcessedPR struct {
 
 	// Review stats
 
-	// ReviewsCount is the total number of reviews submitted on the PR (excluding bots and self-reviews).
+	// ReviewsCount is the total number of human reviews submitted on the PR (excluding bots and self-reviews by default).
 	ReviewsCount int `json:"reviews_count"`
 	// ReviewRoundtrips is the number of CHANGES_REQUESTED review cycles before approval/merge.
 	ReviewRoundtrips int `json:"review_roundtrips"`
 	// IsUnreviewed indicates if the PR had zero external peer reviews submitted.
 	IsUnreviewed bool `json:"is_unreviewed"`
-	// Reviewers contains the detailed breakdown of each reviewer's actions and response times.
+	// BotReviewsCount is the total number of bot/automated reviews submitted on the PR.
+	BotReviewsCount int `json:"bot_reviews_count,omitempty"`
+	// FirstBotReviewedAt is the timestamp of the earliest submitted review by a bot account.
+	FirstBotReviewedAt *time.Time `json:"first_bot_reviewed_at,omitempty"`
+	// TimeToFirstBotReview is the duration in seconds from ready-for-review state to the first bot review.
+	TimeToFirstBotReview *float64 `json:"time_to_first_bot_review_seconds,omitempty"`
+	// Reviewers contains the detailed breakdown of each reviewer's actions and response times (human and bot, distinguished by IsBot).
 	Reviewers []ReviewerAction `json:"reviewers,omitempty"`
 	// Labels is the list of GitHub label names applied to the PR.
 	Labels []string `json:"labels,omitempty"`
@@ -200,6 +208,12 @@ type FilterOptions struct {
 	MaxFiles int
 	// HasConflicts filters PRs by merge conflict status: "all", "true", "false".
 	HasConflicts string
+	// Bots controls how bot reviews are handled: "exclude" (default), "include", or "only".
+	Bots string
+	// BotUsers is a comma-separated list of extra usernames to classify as bots.
+	BotUsers string
+	// BotPattern is an optional regex pattern to classify matching reviewer logins as bots.
+	BotPattern string
 }
 
 // GroupSummary holds aggregate statistics, percentiles, and counts for a specific group of PRs.

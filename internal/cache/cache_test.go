@@ -427,7 +427,7 @@ func TestCacheVersioningAndMigration(t *testing.T) {
 		t.Fatalf("failed writing legacy cache: %v", err)
 	}
 
-	// 2. Inspect entries before load - should be detected as outdated and migratable
+	// 2. Inspect entries before load - pre-v0.3.0 caches require API refresh (cannot synthesize dropped bot reviews)
 	entries, err := cm.ListEntries()
 	if err != nil {
 		t.Fatalf("failed to list entries: %v", err)
@@ -435,8 +435,26 @@ func TestCacheVersioningAndMigration(t *testing.T) {
 	if len(entries) != 1 {
 		t.Fatalf("expected 1 entry, got %d", len(entries))
 	}
-	if entries[0].Version != LegacyVersion || entries[0].Status != StatusOutdated || !entries[0].IsMigratable {
-		t.Errorf("expected legacy outdated migratable, got %+v", entries[0])
+	if entries[0].Version != LegacyVersion || entries[0].Status != StatusOutdated || entries[0].IsMigratable {
+		t.Errorf("expected legacy outdated non-migratable by default, got %+v", entries[0])
+	}
+	if _, _, err := cm.Load("owner/legacy"); !errors.Is(err, ErrCacheRequiresRefresh) {
+		t.Errorf("expected ErrCacheRequiresRefresh on pre-v0.3.0 cache load, got %v", err)
+	}
+	if _, _, err := cm.Migrate("owner/legacy", false); !errors.Is(err, ErrCacheRequiresRefresh) {
+		t.Errorf("expected ErrCacheRequiresRefresh on pre-v0.3.0 cache migrate, got %v", err)
+	}
+
+	// Register migration steps to exercise the migration pipeline end-to-end
+	cm.migrator.Register(LegacyVersion, migrateLegacyToCurrent)
+	cm.migrator.Register("v0.2.0", migrateLegacyToCurrent)
+
+	entries, err = cm.ListEntries()
+	if err != nil {
+		t.Fatalf("failed to list entries: %v", err)
+	}
+	if !entries[0].IsMigratable {
+		t.Errorf("expected entry to be migratable after registering step, got %+v", entries[0])
 	}
 
 	// 3. Test explicit dry-run migration

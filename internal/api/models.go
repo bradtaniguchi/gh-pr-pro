@@ -83,7 +83,8 @@ type GraphQLPRNode struct {
 		TotalCount int `json:"totalCount"`
 		Nodes      []struct {
 			Author struct {
-				Login string `json:"login"`
+				Typename string `json:"__typename"`
+				Login    string `json:"login"`
 			} `json:"author"`
 			State       string    `json:"state"`
 			SubmittedAt time.Time `json:"submittedAt"`
