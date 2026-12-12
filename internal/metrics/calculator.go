@@ -4,7 +4,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/brad/gh-pr-pro/pkg/api"
+	"github.com/brad/gh-pr-pro/internal/api"
 )
 
 // ProcessPRNode converts a raw GraphQL PR node into a fully calculated and enriched ProcessedPR.

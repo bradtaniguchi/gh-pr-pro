@@ -4,7 +4,7 @@ Use this checklist to track your implementation progress across every stage when
 
 ---
 
-## 1. Schema Definition (`pkg/metrics/types.go`)
+## 1. Schema Definition (`internal/metrics/types.go`)
 - [ ] Added typed field(s) to `ProcessedPR` struct
 - [ ] Applied proper JSON serialization tags (`json:"..."`)
 - [ ] Verified units:
@@ -15,14 +15,14 @@ Use this checklist to track your implementation progress across every stage when
 
 ---
 
-## 2. GraphQL Schema & API (`pkg/api/models.go` & `pkg/api/client.go`)
+## 2. GraphQL Schema & API (`internal/api/models.go` & `internal/api/client.go`)
 - [ ] *Optional*: Added fields to `models.go` if GitHub GraphQL data was missing
 - [ ] *Optional*: Updated `const prQuery` in `client.go` with explicit pagination boundaries (`first: N`)
 - [ ] Verified query syntax against GitHub GraphQL Explorer or CLI
 
 ---
 
-## 3. Calculation Logic (`pkg/metrics/calculator.go`)
+## 3. Calculation Logic (`internal/metrics/calculator.go`)
 - [ ] Located `ProcessPRNode(node api.GraphQLPRNode) ProcessedPR`
 - [ ] Implemented calculation logic
 - [ ] Checked for nil pointer dereferences:
@@ -35,7 +35,7 @@ Use this checklist to track your implementation progress across every stage when
 
 ---
 
-## 4. Aggregation & Percentiles (`pkg/metrics/aggregation.go`)
+## 4. Aggregation & Percentiles (`internal/metrics/aggregation.go`)
 - [ ] Added `case "<metric>":` to `computeMetricStats(...)`
 - [ ] Set appropriate `unit` string (`"seconds"`, `"count"`, `"percent"`, etc.)
 - [ ] Appended calculated values into `values []float64`
@@ -44,7 +44,7 @@ Use this checklist to track your implementation progress across every stage when
 
 ---
 
-## 5. CLI Subcommand Registration (`pkg/cmd/<domain>.go`)
+## 5. CLI Subcommand Registration (`internal/cmd/<domain>.go`)
 - [ ] Declared `var <domain><Metric>Cmd = &cobra.Command{ ... }`
 - [ ] Provided concise `Short` text (< 60 chars)
 - [ ] Provided informative `Long` description
@@ -55,14 +55,14 @@ Use this checklist to track your implementation progress across every stage when
 
 ---
 
-## 6. Testing (`pkg/metrics/*_test.go` & `pkg/cmd/root_test.go`)
-- [ ] Added table-driven unit test in `pkg/metrics/calculator_test.go`
+## 6. Testing (`internal/metrics/*_test.go` & `internal/cmd/root_test.go`)
+- [ ] Added table-driven unit test in `internal/metrics/calculator_test.go`
   - [ ] Tested nominal scenario
   - [ ] Tested nil/empty edge cases
   - [ ] Tested bot/self-review filtering
-- [ ] Added aggregation test in `pkg/metrics/aggregation_test.go`
+- [ ] Added aggregation test in `internal/metrics/aggregation_test.go`
   - [ ] Validated correct `p50`, `mean`, and `unit`
-- [ ] Passed race detector: `go test -race -v ./pkg/metrics/...`
+- [ ] Passed race detector: `go test -race -v ./internal/metrics/...`
 - [ ] Passed static analysis: `go vet ./...`
 
 ---

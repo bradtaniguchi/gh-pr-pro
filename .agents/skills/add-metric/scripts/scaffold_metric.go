@@ -83,22 +83,22 @@ func checkMetricWiring(metric string) {
 		patterns []string
 	}{
 		{
-			file:     filepath.Join(root, "pkg/metrics/types.go"),
+			file:     filepath.Join(root, "internal/metrics/types.go"),
 			desc:     "Type schema definition (ProcessedPR field)",
 			patterns: []string{m},
 		},
 		{
-			file:     filepath.Join(root, "pkg/metrics/calculator.go"),
+			file:     filepath.Join(root, "internal/metrics/calculator.go"),
 			desc:     "Calculation logic in ProcessPRNode",
 			patterns: []string{m},
 		},
 		{
-			file:     filepath.Join(root, "pkg/metrics/aggregation.go"),
+			file:     filepath.Join(root, "internal/metrics/aggregation.go"),
 			desc:     "Aggregation case in computeMetricStats",
 			patterns: []string{fmt.Sprintf(`case "%s":`, m), fmt.Sprintf(`case "%s"`, m)},
 		},
 		{
-			file:     filepath.Join(root, "pkg/cmd/"+getDomainForMetric(m)+".go"),
+			file:     filepath.Join(root, "internal/cmd/"+getDomainForMetric(m)+".go"),
 			desc:     "Cobra subcommand registration",
 			patterns: []string{fmt.Sprintf(`RunMetricCommand(cmd, "%s", "%s")`, getDomainForMetric(m), m), fmt.Sprintf(`"%s"`, m)},
 		},
@@ -169,7 +169,7 @@ func generateScaffolding(domain, metric, desc, unit string) {
 	fmt.Printf("Scaffolding Boilerplate for Metric: %s %s\n", domain, metric)
 	fmt.Printf("========================================================================\n\n")
 
-	fmt.Printf("--- 1. pkg/metrics/types.go ---\n")
+	fmt.Printf("--- 1. internal/metrics/types.go ---\n")
 	fmt.Printf("// Add to ProcessedPR struct:\n")
 	if unit == "seconds" {
 		fmt.Printf("\t%sDurationSeconds *float64 `json:\"%s_duration_seconds,omitempty\"`\n\n", pascalMetric, metric)
@@ -181,7 +181,7 @@ func generateScaffolding(domain, metric, desc, unit string) {
 		fmt.Printf("\t%s float64 `json:\"%s\"`\n\n", pascalMetric, metric)
 	}
 
-	fmt.Printf("--- 2. pkg/metrics/calculator.go ---\n")
+	fmt.Printf("--- 2. internal/metrics/calculator.go ---\n")
 	fmt.Printf("// In ProcessPRNode(node api.GraphQLPRNode) ProcessedPR:\n")
 	fmt.Printf("\t// TODO: Calculate %s metric\n", metric)
 	if unit == "seconds" {
@@ -194,7 +194,7 @@ func generateScaffolding(domain, metric, desc, unit string) {
 		fmt.Printf("\t// pr.%s = ...\n\n", pascalMetric)
 	}
 
-	fmt.Printf("--- 3. pkg/metrics/aggregation.go ---\n")
+	fmt.Printf("--- 3. internal/metrics/aggregation.go ---\n")
 	fmt.Printf("// In computeMetricStats, under switch domain -> case %q -> switch metric:\n", domain)
 	fmt.Printf("\t\tcase %q:\n", metric)
 	fmt.Printf("\t\t\tunit = %q\n", unit)
@@ -210,7 +210,7 @@ func generateScaffolding(domain, metric, desc, unit string) {
 	}
 	fmt.Printf("\t\t\t}\n\n")
 
-	fmt.Printf("--- 4. pkg/cmd/%s.go ---\n", domain)
+	fmt.Printf("--- 4. internal/cmd/%s.go ---\n", domain)
 	fmt.Printf("var %s%sCmd = &cobra.Command{\n", domain, pascalMetric)
 	fmt.Printf("\tUse:   %q,\n", metric)
 	fmt.Printf("\tShort: %q,\n", desc)
@@ -225,7 +225,7 @@ func generateScaffolding(domain, metric, desc, unit string) {
 	fmt.Printf("// In init():\n")
 	fmt.Printf("\t%sCmd.AddCommand(%s%sCmd)\n\n", domain, domain, pascalMetric)
 
-	fmt.Printf("--- 5. Unit Test Template (pkg/metrics/calculator_test.go) ---\n")
+	fmt.Printf("--- 5. Unit Test Template (internal/metrics/calculator_test.go) ---\n")
 	fmt.Printf("func TestProcessPRNode_%s(t *testing.T) {\n", pascalMetric)
 	fmt.Printf("\t// Table-driven test testing %s calculation\n", metric)
 	fmt.Printf("\tnode := api.GraphQLPRNode{\n\t\tNumber: 1,\n\t\tTitle:  \"Test %s\",\n\t\tState:  \"MERGED\",\n\t}\n", metric)
@@ -236,7 +236,7 @@ func generateScaffolding(domain, metric, desc, unit string) {
 	fmt.Printf("========================================================================\n")
 	fmt.Printf("Next Steps:\n")
 	fmt.Printf("1. Paste and adjust snippets in the 4 source files above.\n")
-	fmt.Printf("2. Run tests: go test -v -race ./pkg/metrics/...\n")
+	fmt.Printf("2. Run tests: go test -v -race ./internal/metrics/...\n")
 	fmt.Printf("3. Sync README: go run .agents/skills/readme-api-sync/scripts/audit_readme.go\n")
 	fmt.Printf("========================================================================\n")
 }

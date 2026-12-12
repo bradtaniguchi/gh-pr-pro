@@ -9,7 +9,7 @@ import (
 	"io"
 	"strings"
 
-	"github.com/brad/gh-pr-pro/pkg/metrics"
+	"github.com/brad/gh-pr-pro/internal/metrics"
 )
 
 // RenderOutput formats and writes the provided MetricOutput to the given io.Writer.

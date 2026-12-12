@@ -262,7 +262,7 @@ gh-pr-pro/
 ├── CODE_OF_CONDUCT.md             # Contributor Covenant Code of Conduct
 ├── SECURITY.md                    # Security vulnerability disclosure policy
 ├── main.go                       # Application entry point
-├── pkg/
+├── internal/
 │   ├── api/                      # GitHub GraphQL client & pagination
 │   │   ├── client.go             # GraphQL client using go-gh API
 │   │   └── models.go             # Raw GraphQL schema structs & queries
@@ -298,16 +298,16 @@ Follow the [`add-metric`](file:///Users/brad/Projects/gh-pr-pro/.agents/skills/a
    go run .agents/skills/add-metric/scripts/scaffold_metric.go --domain <domain> --metric <subcommand>
    ```
 
-2. **Update Domain Structs (`pkg/metrics/types.go`)**:
+2. **Update Domain Structs (`internal/metrics/types.go`)**:
    Add any new calculated fields to `ProcessedPR`.
 
-3. **Add Calculation Logic (`pkg/metrics/calculator.go`)**:
+3. **Add Calculation Logic (`internal/metrics/calculator.go`)**:
    Extract and compute the new metric from raw GraphQL timeline items, reviews, or commits.
 
-4. **Update Aggregator (`pkg/metrics/aggregation.go`)**:
+4. **Update Aggregator (`internal/metrics/aggregation.go`)**:
    Add the metric to `computeMetricStats(...)` so grouping and percentiles are automatically generated.
 
-5. **Register Cobra Command (`pkg/cmd/<domain>.go`)**:
+5. **Register Cobra Command (`internal/cmd/<domain>.go`)**:
    Add the subcommand using `RunMetricCommand("<domain>", "<subcommand>")`.
 
 6. **Verify Wiring**:
@@ -315,7 +315,7 @@ Follow the [`add-metric`](file:///Users/brad/Projects/gh-pr-pro/.agents/skills/a
    go run .agents/skills/add-metric/scripts/scaffold_metric.go --check <subcommand>
    ```
 
-7. **Write Unit Tests (`pkg/metrics/*_test.go`)**:
+7. **Write Unit Tests (`internal/metrics/*_test.go`)**:
    Add test coverage for calculation and grouping.
 
 8. **Update Documentation & Verify with `readme-api-sync` Skill**:

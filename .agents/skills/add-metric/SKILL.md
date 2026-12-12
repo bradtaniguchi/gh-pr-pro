@@ -23,11 +23,11 @@ Every metric subcommand in `gh-pr-pro` follows an invariant 7-stage pipeline:
 
 ```mermaid
 graph LR
-    S1["1. Schema<br/>pkg/metrics/types.go"] --> S2["2. GraphQL Query<br/>pkg/api/models.go"]
-    S2 --> S3["3. Calculation<br/>pkg/metrics/calculator.go"]
-    S3 --> S4["4. Aggregation<br/>pkg/metrics/aggregation.go"]
-    S4 --> S5["5. Cobra Command<br/>pkg/cmd/<domain>.go"]
-    S5 --> S6["6. Unit Tests<br/>pkg/metrics/*_test.go"]
+    S1["1. Schema<br/>internal/metrics/types.go"] --> S2["2. GraphQL Query<br/>internal/api/models.go"]
+    S2 --> S3["3. Calculation<br/>internal/metrics/calculator.go"]
+    S3 --> S4["4. Aggregation<br/>internal/metrics/aggregation.go"]
+    S4 --> S5["5. Cobra Command<br/>internal/cmd/<domain>.go"]
+    S5 --> S6["6. Unit Tests<br/>internal/metrics/*_test.go"]
     S6 --> S7["7. README Sync<br/>readme-api-sync skill"]
 ```
 
@@ -56,9 +56,9 @@ go run .agents/skills/add-metric/scripts/scaffold_metric.go --check ci
 
 ---
 
-### Step 2: Define the Data Schema (`pkg/metrics/types.go`)
+### Step 2: Define the Data Schema (`internal/metrics/types.go`)
 
-Open [`pkg/metrics/types.go`](file:///Users/brad/Projects/gh-pr-pro/pkg/metrics/types.go) and update:
+Open [`internal/metrics/types.go`](file:///Users/brad/Projects/gh-pr-pro/internal/metrics/types.go) and update:
 
 1. **`ProcessedPR` struct**: Add your metric's typed field(s).
    - If duration: use `*float64` (seconds) or `float64` (seconds). Pointer is required if the value can be undefined (e.g. unmerged PRs have no TimeToMerge).
@@ -72,24 +72,24 @@ Open [`pkg/metrics/types.go`](file:///Users/brad/Projects/gh-pr-pro/pkg/metrics/
 
 ---
 
-### Step 3: Extend GraphQL Query & Model (`pkg/api/models.go` & `client.go`)
+### Step 3: Extend GraphQL Query & Model (`internal/api/models.go` & `client.go`)
 
 If the metric requires additional fields from GitHub's GraphQL API:
 
-1. In [`pkg/api/models.go`](file:///Users/brad/Projects/gh-pr-pro/pkg/api/models.go):
+1. In [`internal/api/models.go`](file:///Users/brad/Projects/gh-pr-pro/internal/api/models.go):
    - Add the corresponding Go struct fields with proper `json:"..."` tags under `GraphQLPRNode` or relevant child structs.
-2. In [`pkg/api/client.go`](file:///Users/brad/Projects/gh-pr-pro/pkg/api/client.go):
+2. In [`internal/api/client.go`](file:///Users/brad/Projects/gh-pr-pro/internal/api/client.go):
    - Update `const prQuery` to request the new GraphQL field(s). Keep nested connections budgeted with explicit `(first: N)` limits (max 100).
    - Verify that adding fields does not drastically increase GraphQL node point cost.
 
 > [!NOTE]
-> If the metric can be computed from existing fields on `GraphQLPRNode` (e.g., timeline events, comments, commits, labels, reviews), skip modifying `pkg/api/`.
+> If the metric can be computed from existing fields on `GraphQLPRNode` (e.g., timeline events, comments, commits, labels, reviews), skip modifying `internal/api/`.
 
 ---
 
-### Step 4: Implement Calculation Logic (`pkg/metrics/calculator.go`)
+### Step 4: Implement Calculation Logic (`internal/metrics/calculator.go`)
 
-Open [`pkg/metrics/calculator.go`](file:///Users/brad/Projects/gh-pr-pro/pkg/metrics/calculator.go) and update [`ProcessPRNode`](file:///Users/brad/Projects/gh-pr-pro/pkg/metrics/calculator.go):
+Open [`internal/metrics/calculator.go`](file:///Users/brad/Projects/gh-pr-pro/internal/metrics/calculator.go) and update [`ProcessPRNode`](file:///Users/brad/Projects/gh-pr-pro/internal/metrics/calculator.go):
 
 1. **Extract and compute** the metric from the raw `node api.GraphQLPRNode`.
 2. **Zero-Panic Policy**: Never call `panic()` or allow nil pointer dereferences. Handle missing timestamps, empty slices, and null authors gracefully.
@@ -103,9 +103,9 @@ Open [`pkg/metrics/calculator.go`](file:///Users/brad/Projects/gh-pr-pro/pkg/met
 
 ---
 
-### Step 5: Update Metric Aggregation & Percentiles (`pkg/metrics/aggregation.go`)
+### Step 5: Update Metric Aggregation & Percentiles (`internal/metrics/aggregation.go`)
 
-Open [`pkg/metrics/aggregation.go`](file:///Users/brad/Projects/gh-pr-pro/pkg/metrics/aggregation.go):
+Open [`internal/metrics/aggregation.go`](file:///Users/brad/Projects/gh-pr-pro/internal/metrics/aggregation.go):
 
 1. Navigate to `computeMetricStats(prs []ProcessedPR, domain, metric string) GroupSummary`.
 2. Locate `switch domain` and the nested `switch metric`. Add your `case "<metric>":`:
@@ -123,13 +123,13 @@ Open [`pkg/metrics/aggregation.go`](file:///Users/brad/Projects/gh-pr-pro/pkg/me
 
 ---
 
-### Step 6: Register the Cobra CLI Subcommand (`pkg/cmd/<domain>.go`)
+### Step 6: Register the Cobra CLI Subcommand (`internal/cmd/<domain>.go`)
 
 Navigate to the corresponding domain file:
-- `time` metrics: [`pkg/cmd/time.go`](file:///Users/brad/Projects/gh-pr-pro/pkg/cmd/time.go)
-- `quality` metrics: [`pkg/cmd/quality.go`](file:///Users/brad/Projects/gh-pr-pro/pkg/cmd/quality.go)
-- `code` metrics: [`pkg/cmd/code.go`](file:///Users/brad/Projects/gh-pr-pro/pkg/cmd/code.go)
-- `team` metrics: [`pkg/cmd/team.go`](file:///Users/brad/Projects/gh-pr-pro/pkg/cmd/team.go)
+- `time` metrics: [`internal/cmd/time.go`](file:///Users/brad/Projects/gh-pr-pro/internal/cmd/time.go)
+- `quality` metrics: [`internal/cmd/quality.go`](file:///Users/brad/Projects/gh-pr-pro/internal/cmd/quality.go)
+- `code` metrics: [`internal/cmd/code.go`](file:///Users/brad/Projects/gh-pr-pro/internal/cmd/code.go)
+- `team` metrics: [`internal/cmd/team.go`](file:///Users/brad/Projects/gh-pr-pro/internal/cmd/team.go)
 
 1. Declare the subcommand:
    ```go
@@ -161,18 +161,18 @@ Navigate to the corresponding domain file:
 
 ### Step 7: Write Unit & Integration Tests
 
-1. In `pkg/metrics/calculator_test.go`:
+1. In `internal/metrics/calculator_test.go`:
    - Add table-driven tests with realistic mock `api.GraphQLPRNode` inputs testing:
      - Normal case
      - Edge case (nil timestamps, zero values, empty lists)
      - Bot / self-action exclusions
-2. In `pkg/metrics/aggregation_test.go`:
+2. In `internal/metrics/aggregation_test.go`:
    - Verify `computeMetricStats` returns expected `p50`, `mean`, and unit.
-3. In `pkg/cmd/root_test.go`:
+3. In `internal/cmd/root_test.go`:
    - Verify command parses correctly without errors.
 4. Execute tests with race detection:
    ```bash
-   go test -race -v ./pkg/metrics/... ./pkg/cmd/...
+   go test -race -v ./internal/metrics/... ./internal/cmd/...
    ```
 
 ---

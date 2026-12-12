@@ -10,8 +10,8 @@ This skill governs the verification and maintenance of output serialization sche
 ## When to Use This Skill
 
 Execute this skill whenever you:
-- Modify or add fields to [`pkg/metrics/types.go`](file:///Users/brad/Projects/gh-pr-pro/pkg/metrics/types.go) (`MetricOutput`, `GroupSummary`, `ProcessedPR`, or `OverviewReport`)
-- Touch rendering logic in [`pkg/output/formatter.go`](file:///Users/brad/Projects/gh-pr-pro/pkg/output/formatter.go)
+- Modify or add fields to [`internal/metrics/types.go`](file:///Users/brad/Projects/gh-pr-pro/internal/metrics/types.go) (`MetricOutput`, `GroupSummary`, `ProcessedPR`, or `OverviewReport`)
+- Touch rendering logic in [`internal/output/formatter.go`](file:///Users/brad/Projects/gh-pr-pro/internal/output/formatter.go)
 - Alter column headers, formatting precision, units, or JSON key tags
 - Before submitting PRs that affect CLI output data pipelines or external consumer integrations
 
@@ -79,14 +79,14 @@ If the verification script reports a discrepancy:
 1. Review [`references/schema_contracts.md`](file:///Users/brad/Projects/gh-pr-pro/.agents/skills/schema-regression-test/references/schema_contracts.md) to understand the contract requirements.
 2. Determine if the schema change was intentional:
    - **If intentional** (e.g., adding an optional column or extending `GroupSummary`): update the contract definitions and the verification suite in `scripts/verify_schemas.go`.
-   - **If unintended** (e.g., accidental rename of JSON tag, changing decimal formatting, or dropping CSV columns): restore backward compatibility in [`pkg/output/formatter.go`](file:///Users/brad/Projects/gh-pr-pro/pkg/output/formatter.go).
+   - **If unintended** (e.g., accidental rename of JSON tag, changing decimal formatting, or dropping CSV columns): restore backward compatibility in [`internal/output/formatter.go`](file:///Users/brad/Projects/gh-pr-pro/internal/output/formatter.go).
 
 ---
 
 ### Step 3: Run Package Tests
 
-Ensure unit tests in `pkg/output` pass:
+Ensure unit tests in `internal/output` pass:
 
 ```bash
-go test -v -race ./pkg/output/...
+go test -v -race ./internal/output/...
 ```

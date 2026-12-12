@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/brad/gh-pr-pro/pkg/metrics"
+	"github.com/brad/gh-pr-pro/internal/metrics"
 )
 
 func TestRenderOutput(t *testing.T) {
