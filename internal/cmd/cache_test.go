@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/brad/gh-pr-pro/pkg/cache"
-	"github.com/brad/gh-pr-pro/pkg/metrics"
+	"github.com/brad/gh-pr-pro/internal/cache"
+	"github.com/brad/gh-pr-pro/internal/metrics"
 	"github.com/spf13/cobra"
 )
 

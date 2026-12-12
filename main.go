@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/brad/gh-pr-pro/pkg/cmd"
+	"github.com/brad/gh-pr-pro/internal/cmd"
 )
 
 // main is the application entrypoint. It invokes the root Cobra command runner

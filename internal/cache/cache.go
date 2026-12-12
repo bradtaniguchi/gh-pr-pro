@@ -14,8 +14,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/brad/gh-pr-pro/pkg/metrics"
-	"github.com/brad/gh-pr-pro/pkg/version"
+	"github.com/brad/gh-pr-pro/internal/metrics"
+	"github.com/brad/gh-pr-pro/internal/version"
 )
 
 var (

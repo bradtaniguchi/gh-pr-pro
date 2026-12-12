@@ -7,7 +7,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/brad/gh-pr-pro/pkg/cmd"
+	"github.com/brad/gh-pr-pro/internal/cmd"
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 )

@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/brad/gh-pr-pro/pkg/api"
+	"github.com/brad/gh-pr-pro/internal/api"
 )
 
 func TestProcessPRNode(t *testing.T) {

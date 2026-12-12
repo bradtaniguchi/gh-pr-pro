@@ -4,7 +4,7 @@ LEFTHOOK_VERSION ?= v1.13.6
 GOLANGCI_LINT_VERSION ?= v2.15.0
 GOLANGCI_LINT_MODULE ?= github.com/golangci/golangci-lint/v2/cmd/golangci-lint
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo "dev")
-LDFLAGS ?= -s -w -X github.com/brad/gh-pr-pro/pkg/version.Version=$(VERSION)
+LDFLAGS ?= -s -w -X github.com/brad/gh-pr-pro/internal/version.Version=$(VERSION)
 LEFTHOOK_BIN ?= $(shell which lefthook 2>/dev/null || echo $(shell go env GOPATH)/bin/lefthook)
 GOLANGCI_LINT_BIN ?= $(shell which golangci-lint 2>/dev/null || echo $(shell go env GOPATH)/bin/golangci-lint)
 

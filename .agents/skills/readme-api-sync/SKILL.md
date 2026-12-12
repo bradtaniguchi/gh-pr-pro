@@ -23,18 +23,18 @@ This skill governs the mandatory review and synchronization of [`README.md`](fil
 Inspect your working tree or branch to identify all files that affect the CLI API surface:
 
 ```bash
-# Check modified files in pkg/cmd, pkg/output, and pkg/metrics
-git status -s pkg/cmd/ pkg/output/ pkg/metrics/
+# Check modified files in internal/cmd, internal/output, and internal/metrics
+git status -s internal/cmd/ internal/output/ internal/metrics/
 
 # Review git diff for CLI flag and command changes
-git diff HEAD pkg/cmd/ pkg/output/ pkg/metrics/types.go
+git diff HEAD internal/cmd/ internal/output/ internal/metrics/types.go
 ```
 
 Identify what changed:
-1. **Commands & Subcommands**: Added, renamed, aliased, or removed commands in `pkg/cmd/*.go`.
+1. **Commands & Subcommands**: Added, renamed, aliased, or removed commands in `internal/cmd/*.go`.
 2. **Flags**: Added, renamed, removed flags, shorthand aliases (`-X`), default values, or usage text in `attachTimeFlags`, `attachFilterFlags`, `attachOutputFlags`, or command-specific flag sets.
 3. **Filter Dimensions / Enums**: Added or changed options for `--group-by`, `--state`, `--draft`, `--review-state`, `--checks`, `--has-conflicts`, or `--format`.
-4. **Output Formats / Serialization**: Changes to table columns, JSON field names, or CSV export schemas in `pkg/output/` and `pkg/metrics/types.go`.
+4. **Output Formats / Serialization**: Changes to table columns, JSON field names, or CSV export schemas in `internal/output/` and `internal/metrics/types.go`.
 
 Consult the [API Surface Mapping Checklist](./references/api_surface_checklist.md) for the exact code-to-README section mappings.
 
@@ -118,7 +118,7 @@ If a major new capability or primary command was introduced, add a high-visibili
 3. **Execute unit tests**:
    Ensure command and flag tests pass without regressions:
    ```bash
-   go test -v -race ./pkg/cmd/...
+   go test -v -race ./internal/cmd/...
    ```
 
 4. **Run pre-commit suite**:

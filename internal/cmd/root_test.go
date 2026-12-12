@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/brad/gh-pr-pro/pkg/metrics"
-	"github.com/brad/gh-pr-pro/pkg/ui"
+	"github.com/brad/gh-pr-pro/internal/metrics"
+	"github.com/brad/gh-pr-pro/internal/ui"
 	"github.com/spf13/cobra"
 )
 

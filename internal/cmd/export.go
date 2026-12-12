@@ -3,8 +3,8 @@ package cmd
 import (
 	"os"
 
-	"github.com/brad/gh-pr-pro/pkg/metrics"
-	"github.com/brad/gh-pr-pro/pkg/output"
+	"github.com/brad/gh-pr-pro/internal/metrics"
+	"github.com/brad/gh-pr-pro/internal/output"
 	"github.com/spf13/cobra"
 )
 

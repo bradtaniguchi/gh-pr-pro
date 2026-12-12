@@ -3,7 +3,7 @@ package cmd
 import (
 	"testing"
 
-	"github.com/brad/gh-pr-pro/pkg/cache"
+	"github.com/brad/gh-pr-pro/internal/cache"
 )
 
 // setupIsolatedTestHome configures an isolated temporary home directory across

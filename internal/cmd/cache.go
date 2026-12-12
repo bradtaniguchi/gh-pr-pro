@@ -7,7 +7,7 @@ import (
 	"text/tabwriter"
 	"time"
 
-	"github.com/brad/gh-pr-pro/pkg/cache"
+	"github.com/brad/gh-pr-pro/internal/cache"
 	"github.com/spf13/cobra"
 )
 

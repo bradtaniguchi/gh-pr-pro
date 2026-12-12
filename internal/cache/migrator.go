@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"github.com/brad/gh-pr-pro/pkg/version"
+	"github.com/brad/gh-pr-pro/internal/version"
 )
 
 // CacheStatus represents the lifecycle and compatibility state of a cache entry on disk.

@@ -6,7 +6,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/brad/gh-pr-pro/pkg/metrics"
+	"github.com/brad/gh-pr-pro/internal/metrics"
 	"github.com/spf13/cobra"
 )
 
