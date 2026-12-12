@@ -138,6 +138,10 @@ func migrateLegacyToCurrent(raw []byte) ([]byte, error) {
 		}
 	}
 
+	if cached.EarliestCreatedAt.IsZero() && len(cached.PRs) > 0 {
+		cached.EarliestCreatedAt = earliestPRCreatedAt(cached.PRs)
+	}
+
 	cached.Version = CurrentVersion
 	return json.MarshalIndent(cached, "", "  ")
 }

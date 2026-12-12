@@ -700,3 +700,136 @@ func TestMigrateLegacyToCurrent_CISynthesis(t *testing.T) {
 		t.Errorf("expected PR 3 to have empty CIStatus, got %s", cached.PRs[2].CIStatus)
 	}
 }
+
+func TestCacheHistoricalHorizonMetadata(t *testing.T) {
+	tempDir := t.TempDir()
+	cm := NewCacheManagerWithDir(tempDir)
+
+	t1 := time.Date(2025, 1, 10, 0, 0, 0, 0, time.UTC)
+	t2 := time.Date(2025, 2, 15, 0, 0, 0, 0, time.UTC)
+	horizon := time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)
+
+	prs := []metrics.ProcessedPR{
+		{Number: 2, Title: "Newer", CreatedAt: t2},
+		{Number: 1, Title: "Older", CreatedAt: t1},
+	}
+
+	// Save without explicit metadata should derive EarliestCreatedAt from oldest PR
+	if err := cm.Save("owner/derived", prs); err != nil {
+		t.Fatalf("Save failed: %v", err)
+	}
+	_, meta, err := cm.LoadWithMetadata("owner/derived")
+	if err != nil {
+		t.Fatalf("LoadWithMetadata failed: %v", err)
+	}
+	if !meta.EarliestCreatedAt.Equal(t1) {
+		t.Errorf("expected derived EarliestCreatedAt=%v, got %v", t1, meta.EarliestCreatedAt)
+	}
+	if meta.FullHistory {
+		t.Errorf("expected FullHistory=false for default Save")
+	}
+
+	// SaveWithMetadata with an earlier requested horizon and FullHistory=true preserves both
+	if err := cm.SaveWithMetadata("owner/explicit", prs, CacheMetadata{
+		EarliestCreatedAt: horizon,
+		FullHistory:       true,
+	}); err != nil {
+		t.Fatalf("SaveWithMetadata failed: %v", err)
+	}
+	_, meta, err = cm.LoadWithMetadata("owner/explicit")
+	if err != nil {
+		t.Fatalf("LoadWithMetadata failed: %v", err)
+	}
+	if !meta.EarliestCreatedAt.Equal(horizon) {
+		t.Errorf("expected explicit EarliestCreatedAt=%v, got %v", horizon, meta.EarliestCreatedAt)
+	}
+	if !meta.FullHistory {
+		t.Errorf("expected FullHistory=true")
+	}
+
+	// ListEntries exposes EarliestCreatedAt and FullHistory
+	entries, err := cm.ListEntries()
+	if err != nil {
+		t.Fatalf("ListEntries failed: %v", err)
+	}
+	var foundExplicit bool
+	for _, e := range entries {
+		if e.Repo == "owner/explicit" {
+			foundExplicit = true
+			if !e.EarliestCreatedAt.Equal(horizon) || !e.FullHistory {
+				t.Errorf("expected ListEntries to expose horizon=%v and FullHistory=true, got %+v", horizon, e)
+			}
+		}
+	}
+	if !foundExplicit {
+		t.Fatalf("expected owner/explicit in ListEntries")
+	}
+}
+
+func TestMergeMetadataPreservesBroadestHorizon(t *testing.T) {
+	tOldest := time.Date(2024, 6, 1, 0, 0, 0, 0, time.UTC)
+	tMid := time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)
+	tRecent := time.Date(2025, 6, 1, 0, 0, 0, 0, time.UTC)
+
+	existing := CacheMetadata{
+		LastFetched:       tMid,
+		EarliestCreatedAt: tMid,
+		FullHistory:       false,
+	}
+	incoming := CacheMetadata{
+		LastFetched:       tRecent,
+		EarliestCreatedAt: tOldest,
+		FullHistory:       true,
+	}
+	mergedPRs := []metrics.ProcessedPR{
+		{Number: 1, CreatedAt: tRecent},
+		{Number: 2, CreatedAt: tMid},
+	}
+
+	merged := MergeMetadata(existing, incoming, mergedPRs)
+	if !merged.EarliestCreatedAt.Equal(tOldest) {
+		t.Errorf("expected earliest=%v, got %v", tOldest, merged.EarliestCreatedAt)
+	}
+	if !merged.FullHistory {
+		t.Errorf("expected FullHistory=true when incoming has FullHistory=true")
+	}
+	if !merged.LastFetched.Equal(tRecent) {
+		t.Errorf("expected LastFetched=%v, got %v", tRecent, merged.LastFetched)
+	}
+
+	// Reverse direction: existing has FullHistory=true and older bound; incoming only has recent delta
+	deltaOnly := MergeMetadata(merged, CacheMetadata{LastFetched: tRecent.Add(time.Hour)}, mergedPRs)
+	if !deltaOnly.EarliestCreatedAt.Equal(tOldest) {
+		t.Errorf("expected existing earliest=%v to be preserved, got %v", tOldest, deltaOnly.EarliestCreatedAt)
+	}
+	if !deltaOnly.FullHistory {
+		t.Errorf("expected existing FullHistory=true to be preserved")
+	}
+}
+
+func TestMigrateLegacyToCurrent_SynthesizesEarliestCreatedAt(t *testing.T) {
+	legacy := []byte(`{
+		"version": "v0.2.0",
+		"repo": "owner/repo",
+		"last_fetched": "2025-06-01T00:00:00Z",
+		"prs": [
+			{"number": 2, "created_at": "2025-05-20T00:00:00Z"},
+			{"number": 1, "created_at": "2025-01-15T12:30:00Z"}
+		]
+	}`)
+
+	upgraded, err := migrateLegacyToCurrent(legacy)
+	if err != nil {
+		t.Fatalf("unexpected migration error: %v", err)
+	}
+
+	var cached CachedData
+	if err := json.Unmarshal(upgraded, &cached); err != nil {
+		t.Fatalf("unmarshal error: %v", err)
+	}
+
+	expected := time.Date(2025, 1, 15, 12, 30, 0, 0, time.UTC)
+	if !cached.EarliestCreatedAt.Equal(expected) {
+		t.Errorf("expected synthesized EarliestCreatedAt=%v, got %v", expected, cached.EarliestCreatedAt)
+	}
+}

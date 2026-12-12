@@ -265,6 +265,28 @@ func (c *Client) executeQueryWithRetry(query string, variables map[string]interf
 	return fmt.Errorf("GraphQL query exceeded maximum retries")
 }
 
+// FetchOptions configures pagination boundaries and cache-aware delta sync behavior for PR queries.
+type FetchOptions struct {
+	// Since is the oldest CreatedAt timestamp requested (zero means unbounded / all-time).
+	Since time.Time
+	// LastUpdated is the cache's last sync timestamp for delta cutoff (zero disables delta cutoff).
+	LastUpdated time.Time
+	// CacheEarliest is the oldest CreatedAt boundary covered by the local cache.
+	CacheEarliest time.Time
+	// CacheFullHistory indicates the local cache already contains all PRs back to repository creation.
+	CacheFullHistory bool
+	// MaxPRs caps the maximum number of PRs fetched (<= 0 means unlimited).
+	MaxPRs int
+}
+
+// FetchResult contains fetched PR nodes along with pagination completion metadata.
+type FetchResult struct {
+	Nodes            []GraphQLPRNode
+	ReachedEndOfRepo bool
+	ReachedSince     bool
+	Backfilled       bool
+}
+
 // FetchPRs queries pull requests for a given repository owner and name.
 // It retrieves pull requests created on or after the specified since timestamp,
 // up to a maximum limit of maxPRs (or all available matching PRs if maxPRs <= 0).
@@ -277,7 +299,33 @@ func (c *Client) FetchPRs(owner, name string, since time.Time, maxPRs int) ([]Gr
 // UpdatedAt is older than lastUpdated or CreatedAt is older than since.
 // This minimizes API payload sizes and saves rate limit quota when syncing against existing cache entries.
 func (c *Client) FetchPRsDelta(owner, name string, since, lastUpdated time.Time, maxPRs int) ([]GraphQLPRNode, error) {
-	var allNodes []GraphQLPRNode
+	opts := FetchOptions{
+		Since:       since,
+		LastUpdated: lastUpdated,
+		MaxPRs:      maxPRs,
+	}
+	// Preserve direct-caller delta behavior when cache horizon metadata is not explicitly supplied.
+	if !lastUpdated.IsZero() {
+		if since.IsZero() {
+			opts.CacheFullHistory = true
+		} else {
+			opts.CacheEarliest = since
+		}
+	}
+	res, err := c.FetchPRsWithOptions(owner, name, opts)
+	if err != nil {
+		return nil, err
+	}
+	return res.Nodes, nil
+}
+
+// FetchPRsWithOptions retrieves pull requests with cache-horizon-aware delta sync and automatic backfill.
+// It only applies the LastUpdated early stop condition when the requested Since boundary is already
+// covered by the local cache's historical horizon (CacheEarliest or CacheFullHistory). When the
+// requested range extends deeper than the cache, it automatically backfills backwards until Since
+// or the end of repository history.
+func (c *Client) FetchPRsWithOptions(owner, name string, opts FetchOptions) (FetchResult, error) {
+	var result FetchResult
 	var cursor *string
 	pageSize := c.PageSize
 	if pageSize <= 0 {
@@ -285,20 +333,36 @@ func (c *Client) FetchPRsDelta(owner, name string, since, lastUpdated time.Time,
 	} else if pageSize > 100 {
 		pageSize = 100
 	}
-	if maxPRs > 0 && maxPRs < pageSize {
-		pageSize = maxPRs
+	if opts.MaxPRs > 0 && opts.MaxPRs < pageSize {
+		pageSize = opts.MaxPRs
+	}
+
+	// Determine whether it is safe to stop early at opts.LastUpdated.
+	canUseDeltaCutoff := !opts.LastUpdated.IsZero()
+	if canUseDeltaCutoff && !opts.CacheFullHistory {
+		if opts.Since.IsZero() {
+			// All-time query requested, but cache does not hold full repo history.
+			canUseDeltaCutoff = false
+			result.Backfilled = true
+		} else if opts.CacheEarliest.IsZero() || opts.Since.Before(opts.CacheEarliest) {
+			// Requested historical range reaches further back than the cached horizon.
+			canUseDeltaCutoff = false
+			result.Backfilled = true
+		}
 	}
 
 	pageNum := 1
 	startTotal := time.Now()
 
 	sinceStr := "none"
-	if !since.IsZero() {
-		sinceStr = since.Format("2006-01-02 15:04:05")
+	if !opts.Since.IsZero() {
+		sinceStr = opts.Since.Format("2006-01-02 15:04:05")
 	}
 	lastUpdatedStr := "none"
-	if !lastUpdated.IsZero() {
-		lastUpdatedStr = lastUpdated.Format("2006-01-02 15:04:05")
+	if canUseDeltaCutoff {
+		lastUpdatedStr = opts.LastUpdated.Format("2006-01-02 15:04:05")
+	} else if result.Backfilled {
+		lastUpdatedStr = "disabled (backfilling beyond cached horizon)"
 	}
 
 	c.logVerbose("Initiating PR fetch for %s/%s (pageSize: %d, since: %s, delta cutoff: %s)",
@@ -315,9 +379,9 @@ func (c *Client) FetchPRsDelta(owner, name string, since, lastUpdated time.Time,
 		}
 
 		c.logVerbose("Requesting page %d (pageSize: %d, total fetched so far: %d)...",
-			pageNum, pageSize, len(allNodes))
+			pageNum, pageSize, len(result.Nodes))
 		if c.progressFn != nil {
-			c.progressFn(pageNum, len(allNodes))
+			c.progressFn(pageNum, len(result.Nodes))
 		}
 		pageStart := time.Now()
 
@@ -335,7 +399,7 @@ func (c *Client) FetchPRsDelta(owner, name string, since, lastUpdated time.Time,
 					ts, pageSize, pageNum)
 				continue
 			}
-			return nil, err
+			return FetchResult{}, err
 		}
 
 		pageDuration := time.Since(pageStart)
@@ -346,33 +410,35 @@ func (c *Client) FetchPRsDelta(owner, name string, since, lastUpdated time.Time,
 		shouldStop := false
 		var stopReason string
 		for _, node := range prs {
-			allNodes = append(allNodes, node)
-			if maxPRs > 0 && len(allNodes) >= maxPRs {
+			result.Nodes = append(result.Nodes, node)
+			if opts.MaxPRs > 0 && len(result.Nodes) >= opts.MaxPRs {
 				shouldStop = true
-				stopReason = fmt.Sprintf("reached maximum PR threshold of %d", maxPRs)
+				stopReason = fmt.Sprintf("reached maximum PR threshold of %d", opts.MaxPRs)
 				break
 			}
-			// Delta cutoff: if we have a lastUpdated cache timestamp and we passed it
-			if !lastUpdated.IsZero() && node.UpdatedAt.Before(lastUpdated) {
+			// Delta cutoff: only stop when cache already covers the requested historical horizon
+			if canUseDeltaCutoff && node.UpdatedAt.Before(opts.LastUpdated) {
 				shouldStop = true
 				stopReason = fmt.Sprintf("PR #%d updated at %s is older than cache timestamp %s",
-					node.Number, node.UpdatedAt.Format("2006-01-02 15:04:05"), lastUpdated.Format("2006-01-02 15:04:05"))
+					node.Number, node.UpdatedAt.Format("2006-01-02 15:04:05"), opts.LastUpdated.Format("2006-01-02 15:04:05"))
 				break
 			}
 			// If we passed the 'since' boundary on created_at, we can safely stop paginating backwards
-			if !since.IsZero() && node.CreatedAt.Before(since) {
+			if !opts.Since.IsZero() && node.CreatedAt.Before(opts.Since) {
 				shouldStop = true
+				result.ReachedSince = true
 				stopReason = fmt.Sprintf("PR #%d created at %s is older than since boundary %s",
-					node.Number, node.CreatedAt.Format("2006-01-02 15:04:05"), since.Format("2006-01-02 15:04:05"))
+					node.Number, node.CreatedAt.Format("2006-01-02 15:04:05"), opts.Since.Format("2006-01-02 15:04:05"))
 				break
 			}
 		}
 
 		if c.progressFn != nil {
-			c.progressFn(pageNum, len(allNodes))
+			c.progressFn(pageNum, len(result.Nodes))
 		}
 
 		if len(prs) == 0 {
+			result.ReachedEndOfRepo = true
 			c.logVerbose("Page %d returned 0 PRs. Stopping pagination.", pageNum)
 			break
 		}
@@ -383,6 +449,7 @@ func (c *Client) FetchPRsDelta(owner, name string, since, lastUpdated time.Time,
 		}
 
 		if !response.Repository.PullRequests.PageInfo.HasNextPage {
+			result.ReachedEndOfRepo = true
 			c.logVerbose("GitHub API indicates no more pages available (hasNextPage: false).")
 			break
 		}
@@ -393,7 +460,7 @@ func (c *Client) FetchPRsDelta(owner, name string, since, lastUpdated time.Time,
 	}
 
 	c.logVerbose("Fetch complete for %s/%s: %d PRs retrieved across %d page(s) in %v",
-		owner, name, len(allNodes), pageNum, time.Since(startTotal).Round(time.Millisecond))
+		owner, name, len(result.Nodes), pageNum, time.Since(startTotal).Round(time.Millisecond))
 
-	return allNodes, nil
+	return result, nil
 }

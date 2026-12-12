@@ -339,3 +339,155 @@ func TestSetVerbose(t *testing.T) {
 		t.Errorf("expected Verbose to be true")
 	}
 }
+
+func TestFetchPRsWithOptions_CacheHorizonBackfill(t *testing.T) {
+	now := time.Date(2026, 6, 15, 12, 0, 0, 0, time.UTC)
+	lastSync := now.Add(-1 * time.Hour)
+	cache30d := now.AddDate(0, 0, -30)
+	query1y := now.AddDate(-1, 0, 0)
+	query7d := now.AddDate(0, 0, -7)
+
+	// 3 pages spanning from today back to 14 months ago
+	pages := [][]GraphQLPRNode{
+		{
+			{Number: 10, CreatedAt: now.Add(-30 * time.Minute), UpdatedAt: now.Add(-30 * time.Minute)},
+			{Number: 9, CreatedAt: now.AddDate(0, 0, -10), UpdatedAt: now.AddDate(0, 0, -10)},
+		},
+		{
+			{Number: 8, CreatedAt: now.AddDate(0, -3, 0), UpdatedAt: now.AddDate(0, -3, 0)},
+			{Number: 7, CreatedAt: now.AddDate(0, -9, 0), UpdatedAt: now.AddDate(0, -9, 0)},
+		},
+		{
+			{Number: 6, CreatedAt: now.AddDate(-1, -2, 0), UpdatedAt: now.AddDate(-1, -2, 0)},
+		},
+	}
+
+	makeClient := func(pages [][]GraphQLPRNode) *Client {
+		pageIdx := 0
+		return &Client{
+			PageSize: 100,
+			gqlClient: &mockGQLClient{
+				doFunc: func(query string, variables map[string]interface{}, response interface{}) error {
+					res := response.(*GraphQLRepoPRResponse)
+					if pageIdx >= len(pages) {
+						res.Repository.PullRequests.PageInfo.HasNextPage = false
+						return nil
+					}
+					res.Repository.PullRequests.Nodes = pages[pageIdx]
+					hasNext := pageIdx+1 < len(pages)
+					res.Repository.PullRequests.PageInfo.HasNextPage = hasNext
+					if hasNext {
+						res.Repository.PullRequests.PageInfo.EndCursor = fmt.Sprintf("cursor-%d", pageIdx+1)
+					}
+					pageIdx++
+					return nil
+				},
+			},
+		}
+	}
+
+	t.Run("query within cache depth stops early at lastUpdated", func(t *testing.T) {
+		c := makeClient(pages)
+		res, err := c.FetchPRsWithOptions("o", "r", FetchOptions{
+			Since:         query7d,
+			LastUpdated:   lastSync,
+			CacheEarliest: cache30d,
+		})
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if res.Backfilled {
+			t.Errorf("expected Backfilled=false when query is within cache depth")
+		}
+		if len(res.Nodes) != 2 {
+			t.Errorf("expected delta stop after page 1 (2 PRs), got %d", len(res.Nodes))
+		}
+		if res.ReachedEndOfRepo {
+			t.Errorf("expected ReachedEndOfRepo=false on delta stop")
+		}
+	})
+
+	t.Run("query deeper than cache depth bypasses lastUpdated and backfills to since", func(t *testing.T) {
+		c := makeClient(pages)
+		res, err := c.FetchPRsWithOptions("o", "r", FetchOptions{
+			Since:         query1y,
+			LastUpdated:   lastSync,
+			CacheEarliest: cache30d,
+		})
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if !res.Backfilled {
+			t.Errorf("expected Backfilled=true when query exceeds cache depth")
+		}
+		if !res.ReachedSince {
+			t.Errorf("expected ReachedSince=true when backfill reaches since boundary")
+		}
+		if len(res.Nodes) != 5 {
+			t.Errorf("expected all 5 PRs backfilled across 3 pages until since boundary, got %d", len(res.Nodes))
+		}
+	})
+
+	t.Run("all-time query with partial cache backfills to end of repo", func(t *testing.T) {
+		c := makeClient(pages)
+		res, err := c.FetchPRsWithOptions("o", "r", FetchOptions{
+			Since:            time.Time{},
+			LastUpdated:      lastSync,
+			CacheEarliest:    cache30d,
+			CacheFullHistory: false,
+		})
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if !res.Backfilled {
+			t.Errorf("expected Backfilled=true for all-time query with partial cache")
+		}
+		if !res.ReachedEndOfRepo {
+			t.Errorf("expected ReachedEndOfRepo=true when reaching final page")
+		}
+		if len(res.Nodes) != 5 {
+			t.Errorf("expected all 5 PRs fetched, got %d", len(res.Nodes))
+		}
+	})
+
+	t.Run("all-time query with full-history cache uses delta cutoff", func(t *testing.T) {
+		c := makeClient(pages)
+		res, err := c.FetchPRsWithOptions("o", "r", FetchOptions{
+			Since:            time.Time{},
+			LastUpdated:      lastSync,
+			CacheEarliest:    cache30d,
+			CacheFullHistory: true,
+		})
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if res.Backfilled {
+			t.Errorf("expected Backfilled=false when CacheFullHistory=true")
+		}
+		if len(res.Nodes) != 2 {
+			t.Errorf("expected delta stop after 2 PRs, got %d", len(res.Nodes))
+		}
+	})
+
+	t.Run("backfill capped by MaxPRs does not claim ReachedEndOfRepo or ReachedSince", func(t *testing.T) {
+		c := makeClient(pages)
+		res, err := c.FetchPRsWithOptions("o", "r", FetchOptions{
+			Since:         query1y,
+			LastUpdated:   lastSync,
+			CacheEarliest: cache30d,
+			MaxPRs:        3,
+		})
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if !res.Backfilled {
+			t.Errorf("expected Backfilled=true")
+		}
+		if res.ReachedEndOfRepo || res.ReachedSince {
+			t.Errorf("expected ReachedEndOfRepo=false and ReachedSince=false when capped by MaxPRs, got %+v", res)
+		}
+		if len(res.Nodes) != 3 {
+			t.Errorf("expected 3 PRs due to MaxPRs=3, got %d", len(res.Nodes))
+		}
+	})
+}
