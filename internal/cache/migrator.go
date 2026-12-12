@@ -29,16 +29,13 @@ type Migrator struct {
 	migrations map[string]MigrationFunc
 }
 
-// NewMigrator initializes a Migrator pre-populated with standard version migration routines.
+// NewMigrator initializes a Migrator for schema version transitions.
+// Pre-v0.3.0 cache files (v0.0.0, v0.2.0) discarded bot reviews before persistence and therefore
+// require a fresh GitHub API sync (ErrCacheRequiresRefresh) rather than offline migration.
 func NewMigrator() *Migrator {
-	m := &Migrator{
+	return &Migrator{
 		migrations: make(map[string]MigrationFunc),
 	}
-	// Register legacy v0.0.0 (unversioned) -> CurrentVersion migration
-	m.Register(LegacyVersion, migrateLegacyToCurrent)
-	// Register compatible v0.2.0 -> CurrentVersion migration (schema unchanged)
-	m.Register("v0.2.0", migrateLegacyToCurrent)
-	return m
 }
 
 // Register adds a migration function for transitioning from a specific source version to the target.
@@ -72,6 +69,7 @@ func (m *Migrator) Migrate(raw []byte, fromVersion, toVersion string) ([]byte, e
 
 	fn, exists := m.migrations[normFrom]
 	if !exists {
+		// **note* the jump from pre-0.3.0 caches get wiped.
 		return nil, fmt.Errorf("missing migration step from version %s to %s: %w", normFrom, normTo, ErrCacheRequiresRefresh)
 	}
 

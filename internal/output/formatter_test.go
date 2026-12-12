@@ -145,6 +145,7 @@ func TestRenderOutput(t *testing.T) {
 func TestRenderRawExport(t *testing.T) {
 	ttm := 7200.0
 	ttfr := 1800.0
+	ttfb := 120.0
 	prs := []metrics.ProcessedPR{
 		{
 			Number:               42,
@@ -166,6 +167,8 @@ func TestRenderRawExport(t *testing.T) {
 			CIFailedRuns:         0,
 			ReviewsCount:         1,
 			ReviewRoundtrips:     0,
+			BotReviewsCount:      1,
+			TimeToFirstBotReview: &ttfb,
 			Labels:               []string{"bug", "core"},
 		},
 	}
@@ -180,7 +183,9 @@ func TestRenderRawExport(t *testing.T) {
 			format: "csv",
 			expectInOutput: []string{
 				"number,title,author,state",
+				"bot_reviews_count,time_to_first_bot_review_seconds",
 				"42,fix: typo,alice,MERGED",
+				"bug;core,1,120.00",
 			},
 		},
 		{
@@ -190,6 +195,8 @@ func TestRenderRawExport(t *testing.T) {
 				`"number": 42`,
 				`"title": "fix: typo"`,
 				`"author": "alice"`,
+				`"bot_reviews_count": 1`,
+				`"time_to_first_bot_review_seconds": 120`,
 			},
 		},
 	}

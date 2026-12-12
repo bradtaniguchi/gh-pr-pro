@@ -103,15 +103,17 @@ func ProcessPRNode(node api.GraphQLPRNode) ProcessedPR {
 	}
 	pr.DraftDurationSeconds = draftPeriodsTotal
 
-	// Process Reviews
-	var firstReviewTime *time.Time
+	// Process Reviews (retain both human and bot reviews, skipping empty and self-reviews)
+	var firstHumanReviewTime *time.Time
+	var firstBotReviewTime *time.Time
 	var reviewActions []ReviewerAction
+	humanCount := 0
+	botCount := 0
 	roundtrips := 0
 
 	for _, r := range node.Reviews.Nodes {
-		// Ignore bot reviews if login ends in [bot]
 		login := r.Author.Login
-		if login == "" || strings.HasSuffix(login, "[bot]") || login == node.Author.Login {
+		if login == "" || login == node.Author.Login {
 			continue
 		}
 
@@ -121,34 +123,55 @@ func ProcessPRNode(node api.GraphQLPRNode) ProcessedPR {
 			respTime = 0
 		}
 
+		isBot := strings.EqualFold(r.Author.Typename, "Bot") || IsDefaultBotLogin(login)
 		reviewActions = append(reviewActions, ReviewerAction{
 			Login:               login,
 			State:               r.State,
 			SubmittedAt:         submitted,
 			ResponseTimeSeconds: respTime,
+			IsBot:               isBot,
 		})
 
-		if firstReviewTime == nil || submitted.Before(*firstReviewTime) {
-			firstReviewTime = &submitted
-		}
-
-		if r.State == "CHANGES_REQUESTED" {
-			roundtrips++
+		if isBot {
+			botCount++
+			if firstBotReviewTime == nil || submitted.Before(*firstBotReviewTime) {
+				t := submitted
+				firstBotReviewTime = &t
+			}
+		} else {
+			humanCount++
+			if firstHumanReviewTime == nil || submitted.Before(*firstHumanReviewTime) {
+				t := submitted
+				firstHumanReviewTime = &t
+			}
+			if r.State == "CHANGES_REQUESTED" {
+				roundtrips++
+			}
 		}
 	}
 
 	pr.Reviewers = reviewActions
-	pr.ReviewsCount = len(reviewActions)
+	pr.ReviewsCount = humanCount
+	pr.BotReviewsCount = botCount
 	pr.ReviewRoundtrips = roundtrips
-	pr.IsUnreviewed = (len(reviewActions) == 0)
+	pr.IsUnreviewed = (humanCount == 0)
 
-	if firstReviewTime != nil {
-		pr.FirstReviewedAt = firstReviewTime
-		ttfr := firstReviewTime.Sub(pr.ReadyForReviewAt).Seconds()
+	if firstHumanReviewTime != nil {
+		pr.FirstReviewedAt = firstHumanReviewTime
+		ttfr := firstHumanReviewTime.Sub(pr.ReadyForReviewAt).Seconds()
 		if ttfr < 0 {
 			ttfr = 0
 		}
 		pr.TimeToFirstReview = &ttfr
+	}
+
+	if firstBotReviewTime != nil {
+		pr.FirstBotReviewedAt = firstBotReviewTime
+		ttfb := firstBotReviewTime.Sub(pr.ReadyForReviewAt).Seconds()
+		if ttfb < 0 {
+			ttfb = 0
+		}
+		pr.TimeToFirstBotReview = &ttfb
 	}
 
 	// Calculate Pickup duration (time until first review action or review request)

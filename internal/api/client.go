@@ -166,6 +166,7 @@ query FetchPRs($owner: String!, $name: String!, $cursor: String, $pageSize: Int!
           totalCount
           nodes {
             author {
+              __typename
               login
             }
             state

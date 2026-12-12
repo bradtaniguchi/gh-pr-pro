@@ -84,8 +84,9 @@ func AggregateMetric(prs []ProcessedPR, domain, metric string, opts FilterOption
 //   - Total line diff boundaries (MinLines, MaxLines) and file count boundaries (MinFiles, MaxFiles)
 //   - Comma-separated label sets (all specified labels must match)
 func FilterPRs(prs []ProcessedPR, opts FilterOptions) []ProcessedPR {
+	projected := ApplyBotPolicy(prs, opts)
 	var result []ProcessedPR
-	for _, pr := range prs {
+	for _, pr := range projected {
 		// Time window filter on CreatedAt (or MergedAt if merged)
 		refTime := pr.CreatedAt
 		if !opts.Since.IsZero() && refTime.Before(opts.Since) {

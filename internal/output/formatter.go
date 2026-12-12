@@ -237,13 +237,14 @@ func RenderRawExport(w io.Writer, prs []metrics.ProcessedPR, format string) erro
 			"ttm_hours", "ttfr_hours", "draft_hours",
 			"additions", "deletions", "changed_files", "commit_count", "size_category",
 			"had_ci_failure", "ci_failed_runs", "reviews_count", "review_roundtrips", "labels",
+			"bot_reviews_count", "time_to_first_bot_review_seconds",
 		}
 		if err := writer.Write(header); err != nil {
 			return err
 		}
 
 		for _, pr := range prs {
-			ttmStr, ttfrStr, draftStr := "", "", ""
+			ttmStr, ttfrStr, draftStr, ttfbStr := "", "", "", ""
 			if pr.TimeToMergeSeconds != nil {
 				ttmStr = fmt.Sprintf("%.2f", metrics.FormatDurationDecimalHours(*pr.TimeToMergeSeconds))
 			}
@@ -252,6 +253,9 @@ func RenderRawExport(w io.Writer, prs []metrics.ProcessedPR, format string) erro
 			}
 			if pr.DraftDurationSeconds > 0 {
 				draftStr = fmt.Sprintf("%.2f", metrics.FormatDurationDecimalHours(pr.DraftDurationSeconds))
+			}
+			if pr.TimeToFirstBotReview != nil {
+				ttfbStr = fmt.Sprintf("%.2f", *pr.TimeToFirstBotReview)
 			}
 
 			firstRevStr, mergedStr, closedStr := "", "", ""
@@ -289,6 +293,8 @@ func RenderRawExport(w io.Writer, prs []metrics.ProcessedPR, format string) erro
 				fmt.Sprintf("%d", pr.ReviewsCount),
 				fmt.Sprintf("%d", pr.ReviewRoundtrips),
 				strings.Join(pr.Labels, ";"),
+				fmt.Sprintf("%d", pr.BotReviewsCount),
+				ttfbStr,
 			}
 			if err := writer.Write(row); err != nil {
 				return err

@@ -48,9 +48,9 @@ When running any metric command with `--tsv` (e.g. `gh pr-pro quality rework --t
 When running `gh pr-pro export --csv`:
 
 - **Delimiter**: `,` (ASCII 44)
-- **Header Row** (23 columns):
+- **Header Row** (25 columns):
   ```text
-  number,title,author,state,is_draft,created_at,ready_for_review_at,first_reviewed_at,merged_at,closed_at,ttm_hours,ttfr_hours,draft_hours,additions,deletions,changed_files,commit_count,size_category,had_ci_failure,ci_failed_runs,reviews_count,review_roundtrips,labels
+  number,title,author,state,is_draft,created_at,ready_for_review_at,first_reviewed_at,merged_at,closed_at,ttm_hours,ttfr_hours,draft_hours,additions,deletions,changed_files,commit_count,size_category,had_ci_failure,ci_failed_runs,reviews_count,review_roundtrips,labels,bot_reviews_count,time_to_first_bot_review_seconds
   ```
 - **Labels**: multiple labels are joined with `;` (semicolon) to prevent CSV delimiter conflicts.
 - **Timestamps**: RFC3339 format (`2006-01-02T15:04:05Z`) or empty string `""` if event has not occurred.

@@ -62,15 +62,17 @@ func TestProcessPRNode(t *testing.T) {
 
 				node.Reviews.Nodes = append(node.Reviews.Nodes, struct {
 					Author struct {
-						Login string `json:"login"`
+						Typename string `json:"__typename"`
+						Login    string `json:"login"`
 					} `json:"author"`
 					State       string    `json:"state"`
 					SubmittedAt time.Time `json:"submittedAt"`
 					Body        string    `json:"body"`
 				}{
 					Author: struct {
-						Login string `json:"login"`
-					}{Login: "reviewer1"},
+						Typename string `json:"__typename"`
+						Login    string `json:"login"`
+					}{Typename: "User", Login: "reviewer1"},
 					State:       "APPROVED",
 					SubmittedAt: reviewed,
 					Body:        "LGTM",
