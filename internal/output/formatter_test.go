@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/brad/gh-pr-pro/internal/metrics"
+	"github.com/brad/gh-pr-pro/internal/testutil"
 )
 
 func TestRenderOutput(t *testing.T) {
@@ -143,34 +144,19 @@ func TestRenderOutput(t *testing.T) {
 }
 
 func TestRenderRawExport(t *testing.T) {
-	ttm := 7200.0
-	ttfr := 1800.0
-	ttfb := 120.0
 	prs := []metrics.ProcessedPR{
-		{
-			Number:               42,
-			Title:                "fix: typo",
-			Author:               "alice",
-			State:                "MERGED",
-			IsDraft:              false,
-			CreatedAt:            time.Date(2025, 1, 1, 12, 0, 0, 0, time.UTC),
-			ReadyForReviewAt:     time.Date(2025, 1, 1, 12, 0, 0, 0, time.UTC),
-			TimeToMergeSeconds:   &ttm,
-			TimeToFirstReview:    &ttfr,
-			DraftDurationSeconds: 0,
-			Additions:            10,
-			Deletions:            2,
-			ChangedFiles:         1,
-			CommitCount:          1,
-			SizeCategory:         "S (10-99)",
-			HadCIFailure:         false,
-			CIFailedRuns:         0,
-			ReviewsCount:         1,
-			ReviewRoundtrips:     0,
-			BotReviewsCount:      1,
-			TimeToFirstBotReview: &ttfb,
-			Labels:               []string{"bug", "core"},
-		},
+		testutil.NewMockPR(
+			testutil.WithNumber(42),
+			testutil.WithTitle("fix: typo"),
+			testutil.WithCreatedAt(time.Date(2025, 1, 1, 12, 0, 0, 0, time.UTC)),
+			testutil.WithTTM(2*time.Hour),
+			testutil.WithTTFR(30*time.Minute),
+			testutil.WithSize(10, 2, 1, "S (10-99)"),
+			testutil.WithCommits(1),
+			testutil.WithReviews(1, 0),
+			testutil.WithBotReviews(1, 2*time.Minute),
+			testutil.WithLabels("bug", "core"),
+		),
 	}
 
 	tests := []struct {

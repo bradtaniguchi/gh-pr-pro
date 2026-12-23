@@ -1,10 +1,12 @@
-package metrics
+package metrics_test
 
 import (
 	"testing"
 	"time"
 
 	"github.com/brad/gh-pr-pro/internal/api"
+	"github.com/brad/gh-pr-pro/internal/metrics"
+	"github.com/brad/gh-pr-pro/internal/testutil"
 )
 
 func TestProcessPRNode_BotReviewsPreserved(t *testing.T) {
@@ -48,7 +50,7 @@ func TestProcessPRNode_BotReviewsPreserved(t *testing.T) {
 	addReview("User", "bob", "APPROVED", humanTime)
 	node.Reviews.TotalCount = len(node.Reviews.Nodes)
 
-	pr := ProcessPRNode(node)
+	pr := metrics.ProcessPRNode(node)
 
 	if len(pr.Reviewers) != 2 {
 		t.Fatalf("expected 2 non-self reviewers (1 bot + 1 human), got %d: %+v", len(pr.Reviewers), pr.Reviewers)
@@ -84,26 +86,26 @@ func TestProcessPRNode_BotReviewsPreserved(t *testing.T) {
 }
 
 func TestBotMatcherAndValidation(t *testing.T) {
-	if _, err := NewBotMatcher("", "[invalid-regex"); err == nil {
+	if _, err := metrics.NewBotMatcher("", "[invalid-regex"); err == nil {
 		t.Errorf("expected error for invalid regex pattern")
 	}
 
-	bm, err := NewBotMatcher("@Merge-Watch, ci-svc", `^auto-|-bot$`)
+	bm, err := metrics.NewBotMatcher("@Merge-Watch, ci-svc", `^auto-|-bot$`)
 	if err != nil {
 		t.Fatalf("unexpected NewBotMatcher error: %v", err)
 	}
 
 	cases := []struct {
-		action ReviewerAction
+		action metrics.ReviewerAction
 		want   bool
 	}{
-		{ReviewerAction{Login: "coderabbitai[bot]"}, true},
-		{ReviewerAction{Login: "merge-watch"}, true},
-		{ReviewerAction{Login: "CI-SVC"}, true},
-		{ReviewerAction{Login: "auto-reviewer"}, true},
-		{ReviewerAction{Login: "qa-bot"}, true},
-		{ReviewerAction{Login: "flagged", IsBot: true}, true},
-		{ReviewerAction{Login: "alice"}, false},
+		{metrics.ReviewerAction{Login: "coderabbitai[bot]"}, true},
+		{metrics.ReviewerAction{Login: "merge-watch"}, true},
+		{metrics.ReviewerAction{Login: "CI-SVC"}, true},
+		{metrics.ReviewerAction{Login: "auto-reviewer"}, true},
+		{metrics.ReviewerAction{Login: "qa-bot"}, true},
+		{metrics.ReviewerAction{Login: "flagged", IsBot: true}, true},
+		{metrics.ReviewerAction{Login: "alice"}, false},
 	}
 
 	for _, tc := range cases {
@@ -113,11 +115,11 @@ func TestBotMatcherAndValidation(t *testing.T) {
 	}
 
 	for _, valid := range []string{"", "exclude", "include", "only", "INCLUDE"} {
-		if _, err := ValidateBotsMode(valid); err != nil {
+		if _, err := metrics.ValidateBotsMode(valid); err != nil {
 			t.Errorf("expected valid bots mode %q, got err: %v", valid, err)
 		}
 	}
-	if _, err := ValidateBotsMode("invalid"); err == nil {
+	if _, err := metrics.ValidateBotsMode("invalid"); err == nil {
 		t.Errorf("expected error for invalid bots mode")
 	}
 }
@@ -126,36 +128,34 @@ func TestApplyBotPolicy_ModesAndCustomDetection(t *testing.T) {
 	created := time.Date(2026, 2, 1, 10, 0, 0, 0, time.UTC)
 	merged := created.Add(3 * time.Hour)
 
-	prs := []ProcessedPR{
-		{
+	prs := []metrics.ProcessedPR{
+		testutil.NewMockPR(
 			// PR 1: reviewed by copilot[bot] at +2m, custom bot merge-watch at +5m, human bob at +1h
-			Number:           1,
-			State:            "MERGED",
-			CreatedAt:        created,
-			ReadyForReviewAt: created,
-			MergedAt:         &merged,
-			Reviewers: []ReviewerAction{
-				{Login: "copilot[bot]", State: "COMMENTED", SubmittedAt: created.Add(2 * time.Minute), ResponseTimeSeconds: 120, IsBot: true},
-				{Login: "merge-watch", State: "APPROVED", SubmittedAt: created.Add(5 * time.Minute), ResponseTimeSeconds: 300, IsBot: false},
-				{Login: "bob", State: "APPROVED", SubmittedAt: created.Add(1 * time.Hour), ResponseTimeSeconds: 3600, IsBot: false},
-			},
-		},
-		{
+			testutil.WithNumber(1),
+			testutil.WithState("MERGED"),
+			testutil.WithCreatedAt(created),
+			testutil.WithMergedAt(merged),
+			testutil.WithReviewers(
+				metrics.ReviewerAction{Login: "copilot[bot]", State: "COMMENTED", SubmittedAt: created.Add(2 * time.Minute), ResponseTimeSeconds: 120, IsBot: true},
+				metrics.ReviewerAction{Login: "merge-watch", State: "APPROVED", SubmittedAt: created.Add(5 * time.Minute), ResponseTimeSeconds: 300, IsBot: false},
+				metrics.ReviewerAction{Login: "bob", State: "APPROVED", SubmittedAt: created.Add(1 * time.Hour), ResponseTimeSeconds: 3600, IsBot: false},
+			),
+		),
+		testutil.NewMockPR(
 			// PR 2: reviewed ONLY by copilot[bot] at +3m
-			Number:           2,
-			State:            "MERGED",
-			CreatedAt:        created,
-			ReadyForReviewAt: created,
-			MergedAt:         &merged,
-			Reviewers: []ReviewerAction{
-				{Login: "copilot[bot]", State: "COMMENTED", SubmittedAt: created.Add(3 * time.Minute), ResponseTimeSeconds: 180, IsBot: true},
-			},
-		},
+			testutil.WithNumber(2),
+			testutil.WithState("MERGED"),
+			testutil.WithCreatedAt(created),
+			testutil.WithMergedAt(merged),
+			testutil.WithReviewers(
+				metrics.ReviewerAction{Login: "copilot[bot]", State: "COMMENTED", SubmittedAt: created.Add(3 * time.Minute), ResponseTimeSeconds: 180, IsBot: true},
+			),
+		),
 	}
 
 	// 1. Default exclude + custom --bot-users merge-watch:
 	//    PR 1 should have only human bob (TTFR=3600s, BotReviewsCount=2); PR 2 should be unreviewed.
-	outExclude := AggregateMetric(prs, "time", "review", FilterOptions{
+	outExclude := metrics.AggregateMetric(prs, "time", "review", metrics.FilterOptions{
 		Bots:     "exclude",
 		BotUsers: "merge-watch",
 	})
@@ -175,7 +175,7 @@ func TestApplyBotPolicy_ModesAndCustomDetection(t *testing.T) {
 	}
 
 	// 2. Include mode: PR 1 TTFR becomes 120s (copilot[bot]), PR 2 becomes reviewed (180s)
-	outInclude := AggregateMetric(prs, "team", "unreviewed", FilterOptions{
+	outInclude := metrics.AggregateMetric(prs, "team", "unreviewed", metrics.FilterOptions{
 		Bots:     "include",
 		BotUsers: "merge-watch",
 	})
@@ -184,7 +184,7 @@ func TestApplyBotPolicy_ModesAndCustomDetection(t *testing.T) {
 	}
 
 	// 3. Only mode grouped by reviewer: only bot accounts appear in groups
-	outOnly := AggregateMetric(prs, "time", "review", FilterOptions{
+	outOnly := metrics.AggregateMetric(prs, "time", "review", metrics.FilterOptions{
 		Bots:     "only",
 		BotUsers: "merge-watch",
 		GroupBy:  "reviewer",
