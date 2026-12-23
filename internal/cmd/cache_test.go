@@ -1,16 +1,13 @@
 package cmd
 
 import (
-	"bytes"
 	"encoding/json"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/brad/gh-pr-pro/internal/cache"
 	"github.com/brad/gh-pr-pro/internal/metrics"
+	"github.com/brad/gh-pr-pro/internal/testutil"
 	"github.com/spf13/cobra"
 )
 
@@ -54,11 +51,10 @@ func TestCacheCommandsFlagScopingInvariant(t *testing.T) {
 }
 
 func TestCacheCommands(t *testing.T) {
-	tempDir := t.TempDir()
-	cm := cache.NewCacheManagerWithDir(tempDir)
+	tempHome, cm := setupIsolatedTestHome(t)
 
 	prs := []metrics.ProcessedPR{
-		{Number: 1, Title: "PR 1", State: "MERGED", CreatedAt: time.Now()},
+		testutil.NewMockPR(testutil.WithNumber(1), testutil.WithTitle("PR 1"), testutil.WithState("MERGED")),
 	}
 	if err := cm.Save("testowner/testrepo", prs); err != nil {
 		t.Fatalf("failed to save test repo: %v", err)
@@ -79,9 +75,17 @@ func TestCacheCommands(t *testing.T) {
 	}
 
 	// Test cache path
-	buf := new(bytes.Buffer)
-	cachePathCmd.SetOut(buf)
-	cachePathCmd.Run(cachePathCmd, []string{})
+	out, err := executeCommand(t, cachePathCmd)
+	if err != nil {
+		t.Fatalf("cachePathCmd failed: %v", err)
+	}
+	trimmedOut := strings.TrimSpace(out)
+	if trimmedOut != cm.GetBaseDir() {
+		t.Errorf("expected cache path %q, got %q", cm.GetBaseDir(), trimmedOut)
+	}
+	if !strings.Contains(trimmedOut, tempHome) {
+		t.Errorf("expected cache path %q to contain isolated home %q", trimmedOut, tempHome)
+	}
 
 	// Test cache clean
 	deleted, err := cm.Delete("testowner/testrepo")
@@ -95,17 +99,14 @@ func TestCacheStatusAndMigrateExecution(t *testing.T) {
 	cm := cache.NewCacheManagerWithDir(tempDir)
 
 	// Create legacy v0 file
-	legacyJSON := `{"repo":"old/repo","prs":[{"number":10,"title":"Old","state":"OPEN"}]}`
-	legacyPath := filepath.Join(tempDir, "old_repo.json")
-	if err := os.WriteFile(legacyPath, []byte(legacyJSON), 0o600); err != nil {
-		t.Fatalf("failed to write legacy cache: %v", err)
-	}
+	testutil.SeedLegacyCache(t, tempDir, "old/repo", testutil.NewMockPR(
+		testutil.WithNumber(10),
+		testutil.WithTitle("Old"),
+		testutil.WithState("OPEN"),
+	))
 
 	// Create corrupt file
-	corruptPath := filepath.Join(tempDir, "corrupt_repo.json")
-	if err := os.WriteFile(corruptPath, []byte(`bad-json`), 0o600); err != nil {
-		t.Fatalf("failed to write corrupt cache: %v", err)
-	}
+	testutil.SeedCorruptCache(t, tempDir, "corrupt/repo")
 
 	entries, err := cm.ListEntries()
 	if err != nil {
@@ -160,36 +161,17 @@ func TestCacheStatusCommandColumns(t *testing.T) {
 	_, cm := setupIsolatedTestHome(t)
 
 	prs := []metrics.ProcessedPR{
-		{Number: 1, Title: "PR 1", State: "MERGED", CreatedAt: time.Now()},
+		testutil.NewMockPR(testutil.WithNumber(1), testutil.WithTitle("PR 1"), testutil.WithState("MERGED")),
 	}
 	if err := cm.Save("owner/repo", prs); err != nil {
 		t.Fatalf("failed to save cache: %v", err)
 	}
 
 	// Capture table output
-	oldStdout := os.Stdout
-	r, w, err := os.Pipe()
-	if err != nil {
-		t.Fatalf("failed to create pipe: %v", err)
-	}
-	os.Stdout = w
-
-	outChan := make(chan string, 1)
-	go func() {
-		var buf bytes.Buffer
-		_, _ = buf.ReadFrom(r)
-		outChan <- buf.String()
-	}()
-
-	runErr := cacheStatusCmd.RunE(cacheStatusCmd, []string{})
-	_ = w.Close()
-	os.Stdout = oldStdout
-
+	output, runErr := executeCommand(t, cacheStatusCmd)
 	if runErr != nil {
 		t.Fatalf("cacheStatusCmd failed: %v", runErr)
 	}
-
-	output := <-outChan
 
 	// Verify issue #21 requirements:
 	// Columns: REPOSITORY, VERSION, PRS, DISK SIZE, LAST SYNCED
@@ -215,28 +197,10 @@ func TestCacheStatusCommandColumns(t *testing.T) {
 	}
 
 	// Test JSON mode
-	flagCacheStatusJSON = true
-	defer func() { flagCacheStatusJSON = false }()
-
-	rJSON, wJSON, _ := os.Pipe()
-	os.Stdout = wJSON
-
-	jsonOutChan := make(chan string, 1)
-	go func() {
-		var buf bytes.Buffer
-		_, _ = buf.ReadFrom(rJSON)
-		jsonOutChan <- buf.String()
-	}()
-
-	runJSONErr := cacheStatusCmd.RunE(cacheStatusCmd, []string{})
-	_ = wJSON.Close()
-	os.Stdout = oldStdout
-
+	jsonOutput, runJSONErr := executeCommand(t, cacheStatusCmd, "--json")
 	if runJSONErr != nil {
 		t.Fatalf("cacheStatusCmd --json failed: %v", runJSONErr)
 	}
-
-	jsonOutput := <-jsonOutChan
 	var statusData map[string]interface{}
 	if err := json.Unmarshal([]byte(jsonOutput), &statusData); err != nil {
 		t.Fatalf("failed to parse json output: %v\nOutput: %s", err, jsonOutput)

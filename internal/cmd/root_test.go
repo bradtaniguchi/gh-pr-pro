@@ -1,12 +1,14 @@
 package cmd
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/brad/gh-pr-pro/internal/metrics"
+	"github.com/brad/gh-pr-pro/internal/testutil"
 	"github.com/brad/gh-pr-pro/internal/ui"
 	"github.com/spf13/cobra"
 )
@@ -80,18 +82,6 @@ func TestParsePastDuration(t *testing.T) {
 			}
 		})
 	}
-}
-
-func createTestCommand() *cobra.Command {
-	cmd := &cobra.Command{Use: "test"}
-	cmd.PersistentFlags().StringVarP(&flagRepo, "repo", "R", "", "Target repository")
-	cmd.PersistentFlags().BoolVar(&flagNoCache, "no-cache", false, "Bypass local disk cache")
-	cmd.PersistentFlags().BoolVarP(&flagVerbose, "verbose", "v", false, "Print verbose progress")
-	cmd.PersistentFlags().IntVar(&flagPageSize, "page-size", 25, "GraphQL page size")
-	attachTimeFlags(cmd)
-	attachFilterFlags(cmd)
-	attachOutputFlags(cmd)
-	return cmd
 }
 
 func TestParseFilterOptions(t *testing.T) {
@@ -241,7 +231,7 @@ func TestParseFilterOptions(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			cmd := createTestCommand()
+			cmd := newTestCommand(t)
 			if err := cmd.ParseFlags(tc.args); err != nil {
 				// If ParseFlags errors (e.g. invalid flag syntax)
 				t.Fatalf("ParseFlags failed: %v", err)
@@ -253,7 +243,7 @@ func TestParseFilterOptions(t *testing.T) {
 }
 
 func TestParseFilterOptionsVerboseAndPageSize(t *testing.T) {
-	cmd := createTestCommand()
+	cmd := newTestCommand(t)
 	if err := cmd.ParseFlags([]string{"--verbose", "--page-size", "50"}); err != nil {
 		t.Fatalf("ParseFlags failed: %v", err)
 	}
@@ -372,6 +362,10 @@ func TestMetricSubcommandsAcceptMetricFlags(t *testing.T) {
 		"verbose",
 		"page-size",
 	}
+
+	snapshotAndRestoreFlags(t)
+	restorePFlags := snapshotCommandPFlags(metricSubcommands...)
+	t.Cleanup(restorePFlags)
 
 	for _, cmd := range metricSubcommands {
 		t.Run(cmd.Name(), func(t *testing.T) {
@@ -538,25 +532,23 @@ type metricsFilterOptionsHelper = struct {
 
 func TestFetchAndProcessPRs(t *testing.T) {
 	now := time.Date(2026, 9, 17, 12, 0, 0, 0, time.UTC)
-	merged1 := now.Add(-24 * time.Hour)
-	merged2 := now.Add(-12 * time.Hour)
 	mockPRs := []metrics.ProcessedPR{
-		{
-			Number:    101,
-			Title:     "Feature authentication",
-			State:     "MERGED",
-			Author:    "octocat",
-			CreatedAt: now.Add(-48 * time.Hour),
-			MergedAt:  &merged1,
-		},
-		{
-			Number:    102,
-			Title:     "Fix database retry",
-			State:     "MERGED",
-			Author:    "mona",
-			CreatedAt: now.Add(-24 * time.Hour),
-			MergedAt:  &merged2,
-		},
+		testutil.NewMockPR(
+			testutil.WithNumber(101),
+			testutil.WithTitle("Feature authentication"),
+			testutil.WithState("MERGED"),
+			testutil.WithAuthor("octocat"),
+			testutil.WithCreatedAt(now.Add(-48*time.Hour)),
+			testutil.WithMergedAt(now.Add(-24*time.Hour)),
+		),
+		testutil.NewMockPR(
+			testutil.WithNumber(102),
+			testutil.WithTitle("Fix database retry"),
+			testutil.WithState("MERGED"),
+			testutil.WithAuthor("mona"),
+			testutil.WithCreatedAt(now.Add(-24*time.Hour)),
+			testutil.WithMergedAt(now.Add(-12*time.Hour)),
+		),
 	}
 
 	tests := []struct {
@@ -636,19 +628,17 @@ func TestRunMetricCommandWithOpts_Cached(t *testing.T) {
 	t.Setenv("GH_TOKEN", "mock-test-token")
 
 	repo := "testowner/testrepo"
-	now := time.Date(2026, 9, 17, 12, 0, 0, 0, time.UTC)
-	merged := now.Add(-24 * time.Hour)
-	ttm := 48.0 * 3600
+	now := time.Now().UTC()
 	mockPRs := []metrics.ProcessedPR{
-		{
-			Number:             1,
-			Title:              "Add feature A",
-			State:              "MERGED",
-			Author:             "alice",
-			CreatedAt:          now.Add(-72 * time.Hour),
-			MergedAt:           &merged,
-			TimeToMergeSeconds: &ttm,
-		},
+		testutil.NewMockPR(
+			testutil.WithNumber(1),
+			testutil.WithTitle("Add feature A"),
+			testutil.WithState("MERGED"),
+			testutil.WithAuthor("alice"),
+			testutil.WithCreatedAt(now.Add(-72*time.Hour)),
+			testutil.WithMergedAt(now.Add(-24*time.Hour)),
+			testutil.WithTTM(48*time.Hour),
+		),
 	}
 
 	if err := cm.Save(repo, mockPRs); err != nil {
@@ -686,9 +676,21 @@ func TestRunMetricCommandWithOpts_Cached(t *testing.T) {
 				Format:  tc.format,
 				Past:    "30d",
 			}
-			err := RunMetricCommandWithOpts(tc.domain, tc.metric, opts)
-			if err != nil {
-				t.Fatalf("unexpected error: %v", err)
+			var runErr error
+			out := captureStdout(t, func() {
+				runErr = RunMetricCommandWithOpts(tc.domain, tc.metric, opts)
+			})
+			if runErr != nil {
+				t.Fatalf("unexpected error: %v", runErr)
+			}
+			if strings.TrimSpace(out) == "" {
+				t.Fatalf("expected non-empty output for format %s", tc.format)
+			}
+			if tc.format == "json" {
+				var parsed any
+				if err := json.Unmarshal([]byte(out), &parsed); err != nil {
+					t.Fatalf("expected valid JSON output, got error: %v\noutput:\n%s", err, out)
+				}
 			}
 		})
 	}
@@ -699,19 +701,17 @@ func TestOverviewAndExportCommands_Cached(t *testing.T) {
 	t.Setenv("GH_TOKEN", "mock-test-token")
 
 	repo := "testowner/scorecard-repo"
-	now := time.Date(2026, 9, 17, 12, 0, 0, 0, time.UTC)
-	merged := now.Add(-24 * time.Hour)
-	ttm := 24.0 * 3600
+	now := time.Now().UTC()
 	mockPRs := []metrics.ProcessedPR{
-		{
-			Number:             1,
-			Title:              "PR 1",
-			State:              "MERGED",
-			Author:             "alice",
-			CreatedAt:          now.Add(-48 * time.Hour),
-			MergedAt:           &merged,
-			TimeToMergeSeconds: &ttm,
-		},
+		testutil.NewMockPR(
+			testutil.WithNumber(1),
+			testutil.WithTitle("PR 1"),
+			testutil.WithState("MERGED"),
+			testutil.WithAuthor("alice"),
+			testutil.WithCreatedAt(now.Add(-48*time.Hour)),
+			testutil.WithMergedAt(now.Add(-24*time.Hour)),
+			testutil.WithTTM(24*time.Hour),
+		),
 	}
 
 	if err := cm.Save(repo, mockPRs); err != nil {
@@ -720,44 +720,46 @@ func TestOverviewAndExportCommands_Cached(t *testing.T) {
 
 	t.Run("overview command text and json", func(t *testing.T) {
 		for _, format := range []string{"text", "json"} {
-			cmd := &cobra.Command{Use: "overview"}
-			attachTimeFlags(cmd)
-			attachFilterFlags(cmd)
-			attachOutputFlags(cmd)
-			cmd.PersistentFlags().StringVarP(&flagRepo, "repo", "R", "", "Target repository")
-			cmd.PersistentFlags().BoolVar(&flagNoCache, "no-cache", false, "Bypass local disk cache")
-			cmd.PersistentFlags().BoolVarP(&flagVerbose, "verbose", "v", false, "Print verbose progress")
-			cmd.PersistentFlags().IntVar(&flagPageSize, "page-size", 25, "GraphQL page size")
-
-			args := []string{"--repo", repo, "--format", format}
-			if err := cmd.ParseFlags(args); err != nil {
-				t.Fatalf("failed to parse flags: %v", err)
-			}
-			cmd.RunE = overviewCmd.RunE
-			if err := cmd.RunE(cmd, nil); err != nil {
+			out, err := executeCommand(t, overviewCmd, "--repo", repo, "--format", format)
+			if err != nil {
 				t.Fatalf("overview RunE failed for format %s: %v", format, err)
+			}
+			if strings.TrimSpace(out) == "" {
+				t.Fatalf("expected non-empty overview output for format %s", format)
+			}
+			switch format {
+			case "text":
+				if !strings.Contains(out, "PR Analytics Overview") {
+					t.Errorf("expected overview text output to contain %q, got:\n%s", "PR Analytics Overview", out)
+				}
+			case "json":
+				var parsed any
+				if err := json.Unmarshal([]byte(out), &parsed); err != nil {
+					t.Fatalf("expected valid JSON overview output, got error: %v\noutput:\n%s", err, out)
+				}
 			}
 		}
 	})
 
 	t.Run("export command json and csv", func(t *testing.T) {
 		for _, format := range []string{"json", "csv"} {
-			cmd := &cobra.Command{Use: "export"}
-			attachTimeFlags(cmd)
-			attachFilterFlags(cmd)
-			attachOutputFlags(cmd)
-			cmd.PersistentFlags().StringVarP(&flagRepo, "repo", "R", "", "Target repository")
-			cmd.PersistentFlags().BoolVar(&flagNoCache, "no-cache", false, "Bypass local disk cache")
-			cmd.PersistentFlags().BoolVarP(&flagVerbose, "verbose", "v", false, "Print verbose progress")
-			cmd.PersistentFlags().IntVar(&flagPageSize, "page-size", 25, "GraphQL page size")
-
-			args := []string{"--repo", repo, "--format", format}
-			if err := cmd.ParseFlags(args); err != nil {
-				t.Fatalf("failed to parse flags: %v", err)
-			}
-			cmd.RunE = exportCmd.RunE
-			if err := cmd.RunE(cmd, nil); err != nil {
+			out, err := executeCommand(t, exportCmd, "--repo", repo, "--format", format)
+			if err != nil {
 				t.Fatalf("export RunE failed for format %s: %v", format, err)
+			}
+			if strings.TrimSpace(out) == "" {
+				t.Fatalf("expected non-empty export output for format %s", format)
+			}
+			switch format {
+			case "json":
+				var parsed any
+				if err := json.Unmarshal([]byte(out), &parsed); err != nil {
+					t.Fatalf("expected valid JSON export output, got error: %v\noutput:\n%s", err, out)
+				}
+			case "csv":
+				if !strings.Contains(out, "number,title,author,state") {
+					t.Errorf("expected export CSV output to contain header %q, got:\n%s", "number,title,author,state", out)
+				}
 			}
 		}
 	})

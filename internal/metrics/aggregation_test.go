@@ -1,37 +1,31 @@
-package metrics
+package metrics_test
 
 import (
 	"testing"
 	"time"
+
+	"github.com/brad/gh-pr-pro/internal/metrics"
+	"github.com/brad/gh-pr-pro/internal/testutil"
 )
 
 func TestAggregateMetricGrouping(t *testing.T) {
-	ttm1 := 3600.0  // 1 hr
-	ttm2 := 7200.0  // 2 hrs
-	ttm3 := 10800.0 // 3 hrs
-
-	prs := []ProcessedPR{
-		{
-			Number:             1,
-			CreatedAt:          time.Date(2025, 1, 15, 0, 0, 0, 0, time.UTC),
-			State:              "MERGED",
-			Author:             "alice",
-			TimeToMergeSeconds: &ttm1,
-		},
-		{
-			Number:             2,
-			CreatedAt:          time.Date(2025, 1, 20, 0, 0, 0, 0, time.UTC),
-			State:              "MERGED",
-			Author:             "alice",
-			TimeToMergeSeconds: &ttm2,
-		},
-		{
-			Number:             3,
-			CreatedAt:          time.Date(2025, 2, 10, 0, 0, 0, 0, time.UTC),
-			State:              "MERGED",
-			Author:             "bob",
-			TimeToMergeSeconds: &ttm3,
-		},
+	prs := []metrics.ProcessedPR{
+		testutil.NewMockPR(
+			testutil.WithNumber(1),
+			testutil.WithCreatedAt(time.Date(2025, 1, 15, 0, 0, 0, 0, time.UTC)),
+			testutil.WithTTM(time.Hour),
+		),
+		testutil.NewMockPR(
+			testutil.WithNumber(2),
+			testutil.WithCreatedAt(time.Date(2025, 1, 20, 0, 0, 0, 0, time.UTC)),
+			testutil.WithTTM(2*time.Hour),
+		),
+		testutil.NewMockPR(
+			testutil.WithNumber(3),
+			testutil.WithCreatedAt(time.Date(2025, 2, 10, 0, 0, 0, 0, time.UTC)),
+			testutil.WithAuthor("bob"),
+			testutil.WithTTM(3*time.Hour),
+		),
 	}
 
 	tests := []struct {
@@ -64,7 +58,7 @@ func TestAggregateMetricGrouping(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			out := AggregateMetric(prs, "time", "merge", FilterOptions{GroupBy: tc.groupBy})
+			out := metrics.AggregateMetric(prs, "time", "merge", metrics.FilterOptions{GroupBy: tc.groupBy})
 			if len(out.Groups) != tc.expectedGroupCount {
 				t.Fatalf("expected %d groups, got %d", tc.expectedGroupCount, len(out.Groups))
 			}
@@ -86,178 +80,154 @@ func TestAggregateMetricGrouping(t *testing.T) {
 }
 
 func TestFilterPRsAdvanced(t *testing.T) {
-	prs := []ProcessedPR{
-		{
-			Number:            10,
-			Title:             "feat: add oauth login",
-			Body:              "Implements Google OAuth login flow",
-			Author:            "alice",
-			HeadBranch:        "feature/oauth",
-			BaseBranch:        "main",
-			IsDraft:           false,
-			State:             "MERGED",
-			Additions:         300,
-			Deletions:         50,
-			ChangedFiles:      4,
-			HadCIFailure:      false,
-			CITotalRuns:       5,
-			HasMergeConflicts: false,
-			Assignees:         []string{"alice", "carol"},
-			ReviewRequests:    []string{"dave"},
-			Milestone:         "v1.0",
-			Reviewers: []ReviewerAction{
-				{Login: "bob", State: "APPROVED"},
-			},
-		},
-		{
-			Number:            11,
-			Title:             "WIP: refactor database queries",
-			Body:              "Slow query optimization",
-			Author:            "bob",
-			HeadBranch:        "fix/db-queries",
-			BaseBranch:        "main",
-			IsDraft:           true,
-			State:             "OPEN",
-			Additions:         800,
-			Deletions:         200,
-			ChangedFiles:      12,
-			HadCIFailure:      true,
-			HadCITimeout:      true,
-			CIStatus:          "TIMED_OUT",
-			CITotalRuns:       3,
-			HasMergeConflicts: true,
-			Assignees:         []string{"bob"},
-			ReviewRequests:    []string{"alice"},
-			Milestone:         "v2.0",
-			Reviewers: []ReviewerAction{
-				{Login: "alice", State: "CHANGES_REQUESTED"},
-			},
-		},
-		{
-			Number:            12,
-			Title:             "docs: update readme",
-			Body:              "Fix typo in installation guide",
-			Author:            "charlie",
-			HeadBranch:        "patch-1",
-			BaseBranch:        "develop",
-			IsDraft:           false,
-			State:             "CLOSED",
-			Additions:         5,
-			Deletions:         2,
-			ChangedFiles:      1,
-			HadCIFailure:      false,
-			CICancelledRuns:   1,
-			CIStatus:          "CANCELLED",
-			CITotalRuns:       1,
-			HasMergeConflicts: false,
-		},
+	prs := []metrics.ProcessedPR{
+		testutil.NewMockPR(
+			testutil.WithNumber(10),
+			testutil.WithTitle("feat: add oauth login"),
+			testutil.WithBody("Implements Google OAuth login flow"),
+			testutil.WithBranches("main", "feature/oauth"),
+			testutil.WithSize(300, 50, 4, ""),
+			testutil.WithCI("", 5, 0, false),
+			testutil.WithAssignees("alice", "carol"),
+			testutil.WithReviewRequests("dave"),
+			testutil.WithMilestone("v1.0"),
+			testutil.WithReviewers(metrics.ReviewerAction{Login: "bob", State: "APPROVED"}),
+		),
+		testutil.NewMockPR(
+			testutil.WithNumber(11),
+			testutil.WithTitle("WIP: refactor database queries"),
+			testutil.WithBody("Slow query optimization"),
+			testutil.WithAuthor("bob"),
+			testutil.WithBranches("main", "fix/db-queries"),
+			testutil.WithIsDraft(true),
+			testutil.WithState("OPEN"),
+			testutil.WithSize(800, 200, 12, ""),
+			testutil.WithCI("TIMED_OUT", 3, 0, true),
+			testutil.WithCITimeout(true, 0, 0),
+			testutil.WithConflicts(true),
+			testutil.WithAssignees("bob"),
+			testutil.WithReviewRequests("alice"),
+			testutil.WithMilestone("v2.0"),
+			testutil.WithReviewers(metrics.ReviewerAction{Login: "alice", State: "CHANGES_REQUESTED"}),
+		),
+		testutil.NewMockPR(
+			testutil.WithNumber(12),
+			testutil.WithTitle("docs: update readme"),
+			testutil.WithBody("Fix typo in installation guide"),
+			testutil.WithAuthor("charlie"),
+			testutil.WithBranches("develop", "patch-1"),
+			testutil.WithState("CLOSED"),
+			testutil.WithSize(5, 2, 1, ""),
+			testutil.WithCI("CANCELLED", 1, 0, false),
+			testutil.WithCITimeout(false, 0, 1),
+		),
 	}
 
 	tests := []struct {
 		name              string
-		opts              FilterOptions
+		opts              metrics.FilterOptions
 		expectedPRCount   int
 		expectedPRNumbers []int
 	}{
 		{
 			name:              "free-text search matching title",
-			opts:              FilterOptions{Search: "oauth"},
+			opts:              metrics.FilterOptions{Search: "oauth"},
 			expectedPRCount:   1,
 			expectedPRNumbers: []int{10},
 		},
 		{
 			name:              "free-text search matching description body",
-			opts:              FilterOptions{Search: "optimization"},
+			opts:              metrics.FilterOptions{Search: "optimization"},
 			expectedPRCount:   1,
 			expectedPRNumbers: []int{11},
 		},
 		{
 			name:              "filter draft PRs only",
-			opts:              FilterOptions{Draft: "true"},
+			opts:              metrics.FilterOptions{Draft: "true"},
 			expectedPRCount:   1,
 			expectedPRNumbers: []int{11},
 		},
 		{
 			name:              "filter non-draft ready PRs",
-			opts:              FilterOptions{Draft: "false"},
+			opts:              metrics.FilterOptions{Draft: "false"},
 			expectedPRCount:   2,
 			expectedPRNumbers: []int{10, 12},
 		},
 		{
 			name:              "filter approved review state",
-			opts:              FilterOptions{ReviewState: "approved"},
+			opts:              metrics.FilterOptions{ReviewState: "approved"},
 			expectedPRCount:   1,
 			expectedPRNumbers: []int{10},
 		},
 		{
 			name:              "filter unreviewed PRs without peer reviews",
-			opts:              FilterOptions{ReviewState: "none"},
+			opts:              metrics.FilterOptions{ReviewState: "none"},
 			expectedPRCount:   1,
 			expectedPRNumbers: []int{12},
 		},
 		{
 			name:              "filter by assignee (@carol)",
-			opts:              FilterOptions{Assignee: "@carol"},
+			opts:              metrics.FilterOptions{Assignee: "@carol"},
 			expectedPRCount:   1,
 			expectedPRNumbers: []int{10},
 		},
 		{
 			name:              "filter by review requested (@alice)",
-			opts:              FilterOptions{ReviewRequested: "@alice"},
+			opts:              metrics.FilterOptions{ReviewRequested: "@alice"},
 			expectedPRCount:   1,
 			expectedPRNumbers: []int{11},
 		},
 		{
 			name:              "filter by head branch substring (oauth)",
-			opts:              FilterOptions{HeadBranch: "oauth"},
+			opts:              metrics.FilterOptions{HeadBranch: "oauth"},
 			expectedPRCount:   1,
 			expectedPRNumbers: []int{10},
 		},
 		{
 			name:              "filter by milestone title (v2.0)",
-			opts:              FilterOptions{Milestone: "v2.0"},
+			opts:              metrics.FilterOptions{Milestone: "v2.0"},
 			expectedPRCount:   1,
 			expectedPRNumbers: []int{11},
 		},
 		{
 			name:              "filter by CI failure status",
-			opts:              FilterOptions{Checks: "failure"},
+			opts:              metrics.FilterOptions{Checks: "failure"},
 			expectedPRCount:   1,
 			expectedPRNumbers: []int{11},
 		},
 		{
 			name:              "filter by CI success status",
-			opts:              FilterOptions{Checks: "success"},
+			opts:              metrics.FilterOptions{Checks: "success"},
 			expectedPRCount:   1,
 			expectedPRNumbers: []int{10},
 		},
 		{
 			name:              "filter by CI timeout status",
-			opts:              FilterOptions{Checks: "timed_out"},
+			opts:              metrics.FilterOptions{Checks: "timed_out"},
 			expectedPRCount:   1,
 			expectedPRNumbers: []int{11},
 		},
 		{
 			name:              "filter by CI cancelled status",
-			opts:              FilterOptions{Checks: "cancelled"},
+			opts:              metrics.FilterOptions{Checks: "cancelled"},
 			expectedPRCount:   1,
 			expectedPRNumbers: []int{12},
 		},
 		{
 			name:              "filter by min lines (500)",
-			opts:              FilterOptions{MinLines: 500},
+			opts:              metrics.FilterOptions{MinLines: 500},
 			expectedPRCount:   1,
 			expectedPRNumbers: []int{11},
 		},
 		{
 			name:              "filter by max lines (100)",
-			opts:              FilterOptions{MaxLines: 100},
+			opts:              metrics.FilterOptions{MaxLines: 100},
 			expectedPRCount:   1,
 			expectedPRNumbers: []int{12},
 		},
 		{
 			name:              "filter by merge conflicts (true)",
-			opts:              FilterOptions{HasConflicts: "true"},
+			opts:              metrics.FilterOptions{HasConflicts: "true"},
 			expectedPRCount:   1,
 			expectedPRNumbers: []int{11},
 		},
@@ -265,7 +235,7 @@ func TestFilterPRsAdvanced(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			res := FilterPRs(prs, tc.opts)
+			res := metrics.FilterPRs(prs, tc.opts)
 			if len(res) != tc.expectedPRCount {
 				t.Fatalf("expected %d PRs, got %d", tc.expectedPRCount, len(res))
 			}
@@ -280,86 +250,51 @@ func TestFilterPRsAdvanced(t *testing.T) {
 }
 
 func TestAggregateMetricAllDimensionsAndDomains(t *testing.T) {
-	pickup1 := 1800.0
-	pickup2 := 3600.0
-	ttm1 := 7200.0
-	ttm2 := 14400.0
-	ttfr1 := 900.0
-	ci1 := 600.0
-	queue1 := 60.0
-	compute1 := 1200.0
-	ci2 := 1800.0
-	queue2 := 120.0
-	compute2 := 3600.0
-
-	prs := []ProcessedPR{
-		{
-			Number:                1,
-			CreatedAt:             time.Date(2025, 1, 15, 10, 0, 0, 0, time.UTC),
-			State:                 "MERGED",
-			Author:                "alice",
-			BaseBranch:            "main",
-			SizeCategory:          "S (10-99)",
-			Labels:                []string{"feature"},
-			TimeToMergeSeconds:    &ttm1,
-			TimeToFirstReview:     &ttfr1,
-			DraftDurationSeconds:  600,
-			PickupDurationSeconds: &pickup1,
-			IdleDurationSeconds:   1200,
-			CIDurationSeconds:     &ci1,
-			CIQueueSeconds:        &queue1,
-			CITotalComputeSeconds: &compute1,
-			CISlowestCheckName:    "lint",
-			CIStatus:              "SUCCESS",
-			Additions:             50,
-			Deletions:             10,
-			CommitCount:           3,
-			HadCIFailure:          false,
-			CITotalRuns:           2,
-			ReviewRoundtrips:      1,
-			HasMergeConflicts:     false,
-			IsReverted:            false,
-			IsUnreviewed:          false,
-			Reviewers: []ReviewerAction{
-				{Login: "bob", State: "APPROVED"},
-			},
-		},
-		{
-			Number:                2,
-			CreatedAt:             time.Date(2025, 4, 20, 10, 0, 0, 0, time.UTC),
-			State:                 "CLOSED",
-			Author:                "bob",
-			BaseBranch:            "release/v1",
-			SizeCategory:          "L (500-999)",
-			Labels:                []string{"bug"},
-			TimeToMergeSeconds:    &ttm2,
-			DraftDurationSeconds:  3600,
-			PickupDurationSeconds: &pickup2,
-			IdleDurationSeconds:   2400,
-			CIDurationSeconds:     &ci2,
-			CIQueueSeconds:        &queue2,
-			CITotalComputeSeconds: &compute2,
-			CISlowestCheckName:    "e2e",
-			CIStatus:              "TIMED_OUT",
-			HadCITimeout:          true,
-			TopTimedOutChecks:     []string{"e2e"},
-			Additions:             600,
-			Deletions:             200,
-			CommitCount:           8,
-			HadCIFailure:          true,
-			CITotalRuns:           4,
-			ReviewRoundtrips:      3,
-			HasMergeConflicts:     true,
-			IsReverted:            true,
-			IsUnreviewed:          true,
-		},
+	prs := []metrics.ProcessedPR{
+		testutil.NewMockPR(
+			testutil.WithNumber(1),
+			testutil.WithCreatedAt(time.Date(2025, 1, 15, 10, 0, 0, 0, time.UTC)),
+			testutil.WithSize(50, 10, 0, "S (10-99)"),
+			testutil.WithLabels("feature"),
+			testutil.WithTTM(2*time.Hour),
+			testutil.WithTTFR(15*time.Minute),
+			testutil.WithDraft(10*time.Minute),
+			testutil.WithPickup(30*time.Minute),
+			testutil.WithIdle(20*time.Minute),
+			testutil.WithCITimings(10*time.Minute, time.Minute, 20*time.Minute, "lint"),
+			testutil.WithCI("SUCCESS", 2, 0, false),
+			testutil.WithCommits(3),
+			testutil.WithReviews(0, 1),
+			testutil.WithUnreviewed(false),
+			testutil.WithReviewers(metrics.ReviewerAction{Login: "bob", State: "APPROVED"}),
+		),
+		testutil.NewMockPR(
+			testutil.WithNumber(2),
+			testutil.WithCreatedAt(time.Date(2025, 4, 20, 10, 0, 0, 0, time.UTC)),
+			testutil.WithState("CLOSED"),
+			testutil.WithAuthor("bob"),
+			testutil.WithBranches("release/v1", ""),
+			testutil.WithSize(600, 200, 0, "L (500-999)"),
+			testutil.WithLabels("bug"),
+			testutil.WithTTM(4*time.Hour),
+			testutil.WithDraft(time.Hour),
+			testutil.WithPickup(time.Hour),
+			testutil.WithIdle(40*time.Minute),
+			testutil.WithCITimings(30*time.Minute, 2*time.Minute, time.Hour, "e2e"),
+			testutil.WithCI("TIMED_OUT", 4, 0, true),
+			testutil.WithCITimeout(true, 0, 0, "e2e"),
+			testutil.WithCommits(8),
+			testutil.WithReviews(0, 3),
+			testutil.WithConflicts(true),
+			testutil.WithReverted(true),
+		),
 	}
 
 	tests := []struct {
 		name          string
 		domain        string
 		metric        string
-		opts          FilterOptions
+		opts          metrics.FilterOptions
 		expectedCount int
 		expectedMean  float64
 		validateExtra func(t *testing.T, extra map[string]interface{})
@@ -451,7 +386,7 @@ func TestAggregateMetricAllDimensionsAndDomains(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			out := AggregateMetric(prs, tc.domain, tc.metric, tc.opts)
+			out := metrics.AggregateMetric(prs, tc.domain, tc.metric, tc.opts)
 			if out.Summary.Count != tc.expectedCount {
 				t.Errorf("expected count %d, got %d", tc.expectedCount, out.Summary.Count)
 			}
@@ -468,7 +403,7 @@ func TestAggregateMetricAllDimensionsAndDomains(t *testing.T) {
 	groupDimensions := []string{"day", "week", "quarter", "year", "author", "reviewer", "label", "base", "size"}
 	for _, dim := range groupDimensions {
 		t.Run("group dimension "+dim, func(t *testing.T) {
-			out := AggregateMetric(prs, "time", "merge", FilterOptions{GroupBy: dim})
+			out := metrics.AggregateMetric(prs, "time", "merge", metrics.FilterOptions{GroupBy: dim})
 			if len(out.Groups) == 0 {
 				t.Errorf("expected groups for dimension %s, got 0", dim)
 			}

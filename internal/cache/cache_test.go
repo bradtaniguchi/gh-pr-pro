@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/brad/gh-pr-pro/internal/metrics"
+	"github.com/brad/gh-pr-pro/internal/testutil"
 )
 
 func TestMergePRs(t *testing.T) {
@@ -30,12 +31,12 @@ func TestMergePRs(t *testing.T) {
 		{
 			name: "update existing PR state and append new PR with sorting",
 			cached: []metrics.ProcessedPR{
-				{Number: 1, Title: "PR 1 (old)", State: "OPEN", CreatedAt: t1},
-				{Number: 2, Title: "PR 2", State: "MERGED", CreatedAt: t2},
+				testutil.NewMockPR(testutil.WithNumber(1), testutil.WithTitle("PR 1 (old)"), testutil.WithState("OPEN"), testutil.WithCreatedAt(t1)),
+				testutil.NewMockPR(testutil.WithNumber(2), testutil.WithTitle("PR 2"), testutil.WithState("MERGED"), testutil.WithCreatedAt(t2)),
 			},
 			incoming: []metrics.ProcessedPR{
-				{Number: 1, Title: "PR 1 (updated)", State: "MERGED", CreatedAt: t1},
-				{Number: 3, Title: "PR 3 (new)", State: "OPEN", CreatedAt: t3},
+				testutil.NewMockPR(testutil.WithNumber(1), testutil.WithTitle("PR 1 (updated)"), testutil.WithState("MERGED"), testutil.WithCreatedAt(t1)),
+				testutil.NewMockPR(testutil.WithNumber(3), testutil.WithTitle("PR 3 (new)"), testutil.WithState("OPEN"), testutil.WithCreatedAt(t3)),
 			},
 			expectedCount:     3,
 			expectedPRNumbers: []int{3, 2, 1},
@@ -56,7 +57,7 @@ func TestMergePRs(t *testing.T) {
 			name:   "incoming PRs only",
 			cached: nil,
 			incoming: []metrics.ProcessedPR{
-				{Number: 5, Title: "PR 5", State: "OPEN", CreatedAt: t1},
+				testutil.NewMockPR(testutil.WithNumber(5), testutil.WithTitle("PR 5"), testutil.WithState("OPEN"), testutil.WithCreatedAt(t1)),
 			},
 			expectedCount:     1,
 			expectedPRNumbers: []int{5},
@@ -104,12 +105,12 @@ func TestCacheManagerLoadAndSave(t *testing.T) {
 			name: "save and reload cached PRs for standard repo",
 			repo: "cli/cli",
 			savePRs: []metrics.ProcessedPR{
-				{
-					Number:    100,
-					Title:     "test PR",
-					State:     "MERGED",
-					CreatedAt: time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC),
-				},
+				testutil.NewMockPR(
+					testutil.WithNumber(100),
+					testutil.WithTitle("test PR"),
+					testutil.WithState("MERGED"),
+					testutil.WithCreatedAt(time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)),
+				),
 			},
 			isFirstLoad: false,
 			expectCount: 1,
@@ -118,18 +119,18 @@ func TestCacheManagerLoadAndSave(t *testing.T) {
 			name: "save and reload cached PRs for another repo with isolation",
 			repo: "owner/another-repo",
 			savePRs: []metrics.ProcessedPR{
-				{
-					Number:    200,
-					Title:     "another PR",
-					State:     "OPEN",
-					CreatedAt: time.Date(2025, 2, 1, 0, 0, 0, 0, time.UTC),
-				},
-				{
-					Number:    201,
-					Title:     "second PR",
-					State:     "MERGED",
-					CreatedAt: time.Date(2025, 2, 2, 0, 0, 0, 0, time.UTC),
-				},
+				testutil.NewMockPR(
+					testutil.WithNumber(200),
+					testutil.WithTitle("another PR"),
+					testutil.WithState("OPEN"),
+					testutil.WithCreatedAt(time.Date(2025, 2, 1, 0, 0, 0, 0, time.UTC)),
+				),
+				testutil.NewMockPR(
+					testutil.WithNumber(201),
+					testutil.WithTitle("second PR"),
+					testutil.WithState("MERGED"),
+					testutil.WithCreatedAt(time.Date(2025, 2, 2, 0, 0, 0, 0, time.UTC)),
+				),
 			},
 			isFirstLoad: false,
 			expectCount: 2,
@@ -188,11 +189,11 @@ func TestCacheManagerManagement(t *testing.T) {
 
 	// 2. Save two repositories
 	repo1PRs := []metrics.ProcessedPR{
-		{Number: 1, Title: "PR 1", State: "MERGED", CreatedAt: time.Now()},
-		{Number: 2, Title: "PR 2", State: "OPEN", CreatedAt: time.Now()},
+		testutil.NewMockPR(testutil.WithNumber(1), testutil.WithTitle("PR 1"), testutil.WithState("MERGED"), testutil.WithCreatedAt(time.Now())),
+		testutil.NewMockPR(testutil.WithNumber(2), testutil.WithTitle("PR 2"), testutil.WithState("OPEN"), testutil.WithCreatedAt(time.Now())),
 	}
 	repo2PRs := []metrics.ProcessedPR{
-		{Number: 10, Title: "PR 10", State: "CLOSED", CreatedAt: time.Now()},
+		testutil.NewMockPR(testutil.WithNumber(10), testutil.WithTitle("PR 10"), testutil.WithState("CLOSED"), testutil.WithCreatedAt(time.Now())),
 	}
 
 	if err := cm.Save("owner/repo1", repo1PRs); err != nil {
@@ -261,7 +262,7 @@ func TestAtomicCacheSave(t *testing.T) {
 	cm := NewCacheManagerWithDir(tempDir)
 
 	prs := []metrics.ProcessedPR{
-		{Number: 1, Title: "Atomic PR", State: "OPEN", CreatedAt: time.Now()},
+		testutil.NewMockPR(testutil.WithNumber(1), testutil.WithTitle("Atomic PR"), testutil.WithState("OPEN"), testutil.WithCreatedAt(time.Now())),
 	}
 
 	if err := cm.Save("owner/repo", prs); err != nil {
@@ -317,12 +318,12 @@ func TestConcurrentCacheAccess(t *testing.T) {
 			for i := 0; i < iterations; i++ {
 				prs := make([]metrics.ProcessedPR, 50)
 				for p := 0; p < 50; p++ {
-					prs[p] = metrics.ProcessedPR{
-						Number:    p + 1,
-						Title:     fmt.Sprintf("PR from writer %d iter %d", writerID, i),
-						State:     "OPEN",
-						CreatedAt: time.Now(),
-					}
+					prs[p] = testutil.NewMockPR(
+						testutil.WithNumber(p+1),
+						testutil.WithTitle(fmt.Sprintf("PR from writer %d iter %d", writerID, i)),
+						testutil.WithState("OPEN"),
+						testutil.WithCreatedAt(time.Now()),
+					)
 				}
 				if err := cm.Save(repo, prs); err != nil {
 					errCh <- fmt.Errorf("writer %d iter %d failed: %w", writerID, i, err)
@@ -366,22 +367,15 @@ func TestListEntriesIgnoresTempAndHiddenFiles(t *testing.T) {
 
 	// Create valid cache entry
 	prs := []metrics.ProcessedPR{
-		{Number: 1, Title: "PR 1", State: "OPEN", CreatedAt: time.Now()},
+		testutil.NewMockPR(testutil.WithNumber(1), testutil.WithTitle("PR 1"), testutil.WithState("OPEN"), testutil.WithCreatedAt(time.Now())),
 	}
 	if err := cm.Save("owner/valid-repo", prs); err != nil {
 		t.Fatalf("failed to save valid repo: %v", err)
 	}
 
 	// Create dummy hidden/temporary files
-	hiddenFile := filepath.Join(tempDir, ".hidden.json")
-	if err := os.WriteFile(hiddenFile, []byte(`{"invalid": true}`), 0o600); err != nil {
-		t.Fatalf("failed to write hidden file: %v", err)
-	}
-
-	tmpFile := filepath.Join(tempDir, ".tmp-owner_repo-12345.json")
-	if err := os.WriteFile(tmpFile, []byte(`{"partial": true}`), 0o600); err != nil {
-		t.Fatalf("failed to write temp file: %v", err)
-	}
+	testutil.SeedRawCacheFile(t, tempDir, ".hidden.json", `{"invalid": true}`)
+	testutil.SeedRawCacheFile(t, tempDir, ".tmp-owner_repo-12345.json", `{"partial": true}`)
 
 	entries, err := cm.ListEntries()
 	if err != nil {
@@ -410,22 +404,12 @@ func TestCacheVersioningAndMigration(t *testing.T) {
 	cm := NewCacheManagerWithDir(tempDir)
 
 	// 1. Write an unversioned legacy (v0.0.0) cache file
-	legacyJSON := `{
-  "repo": "owner/legacy",
-  "last_fetched": "2025-01-01T00:00:00Z",
-  "prs": [
-    {
-      "number": 1,
-      "title": "Legacy PR",
-      "state": "MERGED",
-      "created_at": "2025-01-01T00:00:00Z"
-    }
-  ]
-}`
-	legacyPath := cm.getFilePath("owner/legacy")
-	if err := os.WriteFile(legacyPath, []byte(legacyJSON), 0o600); err != nil {
-		t.Fatalf("failed writing legacy cache: %v", err)
-	}
+	testutil.SeedLegacyCache(t, tempDir, "owner/legacy", testutil.NewMockPR(
+		testutil.WithNumber(1),
+		testutil.WithTitle("Legacy PR"),
+		testutil.WithState("MERGED"),
+		testutil.WithCreatedAt(time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)),
+	))
 
 	// 2. Inspect entries before load - pre-v0.3.0 caches require API refresh (cannot synthesize dropped bot reviews)
 	entries, err := cm.ListEntries()
@@ -500,28 +484,18 @@ func TestCacheVersioningAndMigration(t *testing.T) {
 	}
 
 	// 7. Test migration of a v0.2.0 cache file to CurrentVersion
-	v2JSON := `{
-  "version": "v0.2.0",
-  "repo": "owner/v2repo",
-  "last_fetched": "2025-06-01T00:00:00Z",
-  "prs": [
-    {
-      "number": 42,
-      "title": "v0.2.0 PR",
-      "author": "alice",
-      "state": "MERGED",
-      "created_at": "2025-06-01T00:00:00Z",
-      "additions": 150,
-      "deletions": 25,
-      "time_to_merge_seconds": 3600,
-      "labels": ["enhancement"]
-    }
-  ]
-}`
-	v2Path := cm.getFilePath("owner/v2repo")
-	if err := os.WriteFile(v2Path, []byte(v2JSON), 0o600); err != nil {
-		t.Fatalf("failed writing v0.2.0 cache: %v", err)
-	}
+	testutil.SeedVersionedCache(t, tempDir, "owner/v2repo", "v0.2.0", []metrics.ProcessedPR{
+		testutil.NewMockPR(
+			testutil.WithNumber(42),
+			testutil.WithTitle("v0.2.0 PR"),
+			testutil.WithAuthor("alice"),
+			testutil.WithState("MERGED"),
+			testutil.WithCreatedAt(time.Date(2025, 6, 1, 0, 0, 0, 0, time.UTC)),
+			testutil.WithSize(150, 25, 0, ""),
+			testutil.WithTTM(time.Hour),
+			testutil.WithLabels("enhancement"),
+		),
+	})
 
 	prs, _, err = cm.Load("owner/v2repo")
 	if err != nil {
@@ -550,16 +524,7 @@ func TestCacheFutureVersionProtection(t *testing.T) {
 	tempDir := t.TempDir()
 	cm := NewCacheManagerWithDir(tempDir)
 
-	futureJSON := `{
-  "version": "v99.0.0",
-  "repo": "owner/future",
-  "last_fetched": "2026-01-01T00:00:00Z",
-  "prs": []
-}`
-	futurePath := cm.getFilePath("owner/future")
-	if err := os.WriteFile(futurePath, []byte(futureJSON), 0o600); err != nil {
-		t.Fatalf("failed writing future cache: %v", err)
-	}
+	testutil.SeedFutureCache(t, tempDir, "owner/future", "v99.0.0")
 
 	entries, err := cm.ListEntries()
 	if err != nil {
@@ -587,21 +552,17 @@ func TestCacheCorruptAndSelectiveClearing(t *testing.T) {
 	cm := NewCacheManagerWithDir(tempDir)
 
 	// Valid entry
-	if err := cm.Save("owner/valid", []metrics.ProcessedPR{{Number: 1, Title: "Valid", State: "OPEN", CreatedAt: time.Now()}}); err != nil {
+	if err := cm.Save("owner/valid", []metrics.ProcessedPR{
+		testutil.NewMockPR(testutil.WithNumber(1), testutil.WithTitle("Valid"), testutil.WithState("OPEN"), testutil.WithCreatedAt(time.Now())),
+	}); err != nil {
 		t.Fatalf("failed to save valid repo: %v", err)
 	}
 
 	// Outdated entry (v0)
-	legacyPath := cm.getFilePath("owner/outdated")
-	if err := os.WriteFile(legacyPath, []byte(`{"repo":"owner/outdated","prs":[]}`), 0o600); err != nil {
-		t.Fatalf("failed writing outdated cache: %v", err)
-	}
+	testutil.SeedLegacyCache(t, tempDir, "owner/outdated")
 
 	// Corrupt entry
-	corruptPath := filepath.Join(tempDir, "owner_corrupt.json")
-	if err := os.WriteFile(corruptPath, []byte(`{not valid json}`), 0o600); err != nil {
-		t.Fatalf("failed writing corrupt cache: %v", err)
-	}
+	testutil.SeedCorruptCache(t, tempDir, "owner/corrupt")
 
 	entries, err := cm.ListEntries()
 	if err != nil {
@@ -728,8 +689,8 @@ func TestCacheHistoricalHorizonMetadata(t *testing.T) {
 	horizon := time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)
 
 	prs := []metrics.ProcessedPR{
-		{Number: 2, Title: "Newer", CreatedAt: t2},
-		{Number: 1, Title: "Older", CreatedAt: t1},
+		testutil.NewMockPR(testutil.WithNumber(2), testutil.WithTitle("Newer"), testutil.WithCreatedAt(t2)),
+		testutil.NewMockPR(testutil.WithNumber(1), testutil.WithTitle("Older"), testutil.WithCreatedAt(t1)),
 	}
 
 	// Save without explicit metadata should derive EarliestCreatedAt from oldest PR
@@ -800,8 +761,8 @@ func TestMergeMetadataPreservesBroadestHorizon(t *testing.T) {
 		FullHistory:       true,
 	}
 	mergedPRs := []metrics.ProcessedPR{
-		{Number: 1, CreatedAt: tRecent},
-		{Number: 2, CreatedAt: tMid},
+		testutil.NewMockPR(testutil.WithNumber(1), testutil.WithCreatedAt(tRecent)),
+		testutil.NewMockPR(testutil.WithNumber(2), testutil.WithCreatedAt(tMid)),
 	}
 
 	merged := MergeMetadata(existing, incoming, mergedPRs)
