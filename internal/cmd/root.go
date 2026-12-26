@@ -68,13 +68,13 @@ var RootCmd = &cobra.Command{
 analytics, cycle times, review turnaround, CI stability, team velocity, and multi-format data export.
 
 It calculates statistical percentiles (p50, p75, p90, p95, p99), distributions, and trends across:
-  • time     - Lifecycle stages (merge cycle time, TTFR review latency, draft duration, pickup queue, idle time)
+  • time     - Lifecycle stages (merge cycle time, TTFR review latency, draft duration, pickup queue, idle time, CI duration)
   • quality  - CI/CD check suite pass/fail rates, review rework cycles, merge conflicts, and reverts
   • code     - Lines changed (additions/deletions), files modified, S/M/L/XL sizing, and commit topology
   • team     - PR velocity throughput, reviewer workload distribution, and unreviewed PR bypass rates
   • overview - Multi-domain executive scorecard
   • export   - Raw, flattened per-PR records streaming for data pipelines (CSV/JSON)
-  • cache    - Inspect, list, and clean local repository cache files
+  • cache    - Manage local repository cache files (list, status, migrate, clean, path)
 
 ` + "AI AGENT & AUTOMATION GUIDANCE:\n" +
 		"  When using gh-pr-pro from an AI agent or script:\n" +
@@ -88,7 +88,8 @@ It calculates statistical percentiles (p50, p75, p90, p95, p99), distributions, 
 		"      - Throughput & reviewer load: `gh pr-pro team throughput --json`, `gh pr-pro team reviews --json`\n" +
 		"  • Default Time Window: All commands default to `--past 30d`. When analyzing custom ranges\n" +
 		"    or historical data, always pass `--past <duration>` (e.g. `--past 90d`, `--past 1y`)\n" +
-		"    or `--since <YYYY-MM-DD>` (optionally with `--until`).\n" +
+		"    or `--since <YYYY-MM-DD>` (optionally with `--until`). Fresh API fetches are capped at\n" +
+		"    2,000 PRs per request (warning printed to stderr if truncated).\n" +
 		"  • Data Pipelines: Reserve `export` strictly for external ETL streaming (DuckDB, Pandas,\n" +
 		"    Snowflake, PostgreSQL). Avoid `export` for aggregate analysis.",
 	Example: `  # Analyze time to merge over the last 90 days grouped by month
@@ -150,7 +151,7 @@ func init() {
 
 // attachTimeFlags registers historical time range and date boundary flags on a command.
 func attachTimeFlags(cmd *cobra.Command) {
-	cmd.PersistentFlags().StringVarP(&flagPast, "past", "p", "30d", "Relative historical time range to analyze from now (e.g., '7d', '30d', '6m', '1y', '3y')")
+	cmd.PersistentFlags().StringVarP(&flagPast, "past", "p", "30d", "Relative historical time range from now using <N><d|w|m|y> units (e.g., '7d', '2w', '30d', '6m', '1y'; no 'all' keyword)")
 	cmd.PersistentFlags().StringVar(&flagSince, "since", "", "Filter PRs created on or after specific date in 'YYYY-MM-DD' format (e.g., '2025-01-01')")
 	cmd.PersistentFlags().StringVar(&flagUntil, "until", "", "Filter PRs created on or before specific date in 'YYYY-MM-DD' format (e.g., '2025-12-31')")
 }
@@ -169,7 +170,7 @@ func attachFilterFlags(cmd *cobra.Command) {
 	cmd.PersistentFlags().StringVarP(&flagBase, "base", "b", "", "Filter PRs targeting a specific base branch (e.g., 'main', 'master', 'release/v1')")
 	cmd.PersistentFlags().StringVar(&flagHead, "head", "", "Filter PRs originating from a specific source/head branch or pattern (e.g., 'feature/auth')")
 	cmd.PersistentFlags().StringVar(&flagMilestone, "milestone", "", "Filter PRs assigned to a specific milestone title (e.g., 'v2.0', 'Sprint 42')")
-	cmd.PersistentFlags().StringVar(&flagChecks, "checks", "all", "Filter PRs by latest CI/CD status: 'all' (default), 'success' (passed checks), 'failure' (failed checks), or 'pending'")
+	cmd.PersistentFlags().StringVar(&flagChecks, "checks", "all", "Filter PRs by latest CI/CD status: 'all' (default), 'success', 'failure', 'timed_out' ('timeout'), 'cancelled' ('canceled'), or 'pending'")
 	cmd.PersistentFlags().StringVar(&flagConflicts, "has-conflicts", "all", "Filter PRs by git merge conflict status: 'all' (default), 'true' (conflicts present), or 'false' (clean)")
 	cmd.PersistentFlags().IntVar(&flagMinLines, "min-lines", 0, "Filter PRs with total diff size (additions + deletions) greater than or equal to N lines")
 	cmd.PersistentFlags().IntVar(&flagMaxLines, "max-lines", 0, "Filter PRs with total diff size (additions + deletions) less than or equal to N lines")
@@ -188,7 +189,7 @@ func attachOutputFlags(cmd *cobra.Command) {
 	cmd.PersistentFlags().BoolVar(&flagTSV, "tsv", false, "Shortcut to output results in tab-separated values (TSV)")
 	cmd.PersistentFlags().BoolVar(&flagMarkdown, "markdown", false, "Shortcut to output results as a formatted Markdown table")
 	cmd.PersistentFlags().BoolVar(&flagPercentiles, "percentiles", false, "Display extended statistical percentiles breakdown (p50, p75, p90, p95, p99) in table output")
-	cmd.PersistentFlags().BoolVar(&flagDetailed, "detailed", false, "Include detailed list of individual matching PR records alongside the aggregate summary")
+	cmd.PersistentFlags().BoolVar(&flagDetailed, "detailed", false, "Include detailed list of individual matching PR records in JSON, text, and Markdown outputs (CSV/TSV remain aggregate tables; use 'export --csv' for per-PR CSV)")
 	cmd.PersistentFlags().StringVarP(&flagGroupBy, "group-by", "g", "none", "Aggregation breakdown dimension: 'none', 'day', 'week', 'month', 'quarter', 'year', 'author', 'reviewer', 'label', 'base', or 'size'")
 }
 

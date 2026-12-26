@@ -21,7 +21,7 @@ var codeSizeCmd = &cobra.Command{
 	Use:   "size",
 	Short: "Analyze line additions, deletions, modified files, and S/M/L/XL sizing",
 	Long: `Measures PR change volume including additions, deletions, and changed files.
-Categorizes PRs into size buckets: XS (1-9), S (10-99), M (100-499), L (500-999), and XL (1000+ lines).`,
+Categorizes PRs into size buckets: S (<100), M (100-499), L (500-999), and XL (1000+ lines).`,
 	Example: `  # Size distribution for the past 6 months grouped by month
   gh pr-pro code size --past 6m --group-by month
 

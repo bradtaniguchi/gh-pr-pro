@@ -36,8 +36,11 @@ along with the net backlog delta (opened - (merged + closed)).`,
 var teamReviewsCmd = &cobra.Command{
 	Use:   "reviews",
 	Short: "Analyze review workload distribution and responsiveness by reviewer",
-	Long: `Breaks down review load across team reviewers, showing total reviews submitted,
-approval vs changes-requested ratio, and individual turnaround response times.`,
+	Long: `Breaks down review load across team reviewers by defaulting --group-by to "reviewer"
+(when omitted or "none") and computing reviewed PR counts and Time to First Review (TTFR)
+latency percentiles across PRs reviewed by each reviewer (honoring --bots, --bot-users,
+and --bot-pattern). Delegates to "time review" aggregation (JSON output reports
+"domain": "time", "metric": "review").`,
 	Example: `  # Review workload over the last 90 days in CSV format
   gh pr-pro team reviews --past 90d --csv`,
 	RunE: func(cmd *cobra.Command, args []string) error {

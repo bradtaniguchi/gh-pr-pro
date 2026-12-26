@@ -18,6 +18,9 @@ data pipelines and analytical engines (DuckDB, Pandas, Snowflake, PostgreSQL).
 ` + "AUTOMATION & AGENT GUIDANCE:\n" +
 		"  • Default Window: Defaults to `--past 30d`. For broader historical exports, explicitly specify\n" +
 		"    `--past <duration>` (e.g. `--past 1y`) or `--since <YYYY-MM-DD>`.\n" +
+		"  • Supported Formats: Outputs JSON by default (overriding inherited `--format text`) or 25-column\n" +
+		"    CSV (`--csv` / `--format csv`). `--tsv` and `--markdown` emit JSON; `--group-by`,\n" +
+		"    `--percentiles`, and `--detailed` are ignored.\n" +
 		"  • Avoid for Aggregate Metrics: Do not use `export` to compute percentiles, cycle times, or CI\n" +
 		"    failure rates. Use domain commands (`overview`, `time`, `quality`, `code`, `team`) with `--json`\n" +
 		"    which calculate statistical percentiles and aggregations natively.",

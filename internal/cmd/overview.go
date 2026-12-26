@@ -15,7 +15,11 @@ var overviewCmd = &cobra.Command{
 	Short: "All-in-one PR analytics and health scorecard",
 	Long: `Displays a unified executive scorecard combining key engineering intelligence metrics
 across time (cycle time, TTFR, draft latency), quality (CI failure rates, review rework),
-code complexity (diff size), and team flow (throughput, unreviewed PR rate).`,
+code complexity (diff size), and team flow (throughput, unreviewed PR rate).
+
+Supported output formats: text dashboard (default) and JSON (--json / --format json).
+Other format flags (--csv, --tsv, --markdown) render the text dashboard; --group-by,
+--percentiles, and --detailed are ignored.`,
 	Example: `  # 30-day executive scorecard for the current repository
   gh pr-pro overview --past 30d
 

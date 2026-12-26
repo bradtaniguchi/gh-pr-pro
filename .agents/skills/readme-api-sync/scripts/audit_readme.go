@@ -163,16 +163,23 @@ func main() {
 			break
 		}
 		if inHierarchy {
-			trimmed := strings.TrimSpace(line)
-			if (strings.HasPrefix(trimmed, "├── ") || strings.HasPrefix(trimmed, "└── ")) && !strings.Contains(trimmed, "│") {
-				parts := strings.Fields(trimmed[len("├── "):])
-				if len(parts) > 0 {
-					currentDomain = parts[0]
-				}
-			} else if strings.Contains(trimmed, "├── ") || strings.Contains(trimmed, "└── ") {
-				idx := strings.Index(trimmed, "── ")
+			rawLine := strings.TrimRight(line, "\r")
+			if strings.HasPrefix(rawLine, "├── ") || strings.HasPrefix(rawLine, "└── ") {
+				idx := strings.Index(rawLine, "── ")
 				if idx != -1 {
-					subPart := strings.TrimSpace(trimmed[idx+len("── "):])
+					parts := strings.Fields(strings.TrimSpace(rawLine[idx+len("── "):]))
+					if len(parts) > 0 {
+						currentDomain = parts[0]
+						if !validCommands[currentDomain] {
+							phantomTreeCommands = append(phantomTreeCommands, currentDomain)
+						}
+					}
+				}
+			} else if (strings.HasPrefix(rawLine, "│") || strings.HasPrefix(rawLine, " ")) &&
+				(strings.Contains(rawLine, "├── ") || strings.Contains(rawLine, "└── ")) {
+				idx := strings.Index(rawLine, "── ")
+				if idx != -1 {
+					subPart := strings.TrimSpace(rawLine[idx+len("── "):])
 					subFields := strings.Fields(subPart)
 					if len(subFields) > 0 {
 						subName := subFields[0]

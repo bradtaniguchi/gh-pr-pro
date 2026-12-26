@@ -122,7 +122,7 @@ Available on metric domain commands (`time`, `quality`, `code`, `team`), `overvi
 #### Time Window Flags
 | Flag | Short | Default | Description |
 |---|---|---|---|
-| `--past` | `-p` | `30d` | Relative historical time range to analyze from now (`7d`, `30d`, `6m`, `1y`, `3y`) |
+| `--past` | `-p` | `30d` | Relative historical time range from now using `<N><d\|w\|m\|y>` units (`7d`, `2w`, `30d`, `6m`, `1y`; no `all` keyword). Fresh API fetches are capped at 2,000 PRs per request. |
 | `--since` | | `""` | Filter PRs created on or after specific date in `YYYY-MM-DD` format |
 | `--until` | | `""` | Filter PRs created on or before specific date in `YYYY-MM-DD` format |
 
@@ -163,7 +163,7 @@ Available on metric domain commands (`time`, `quality`, `code`, `team`), `overvi
 | `--tsv` | | `false` | Shortcut for `--format tsv` |
 | `--markdown` | | `false` | Shortcut for `--format markdown` |
 | `--percentiles` | | `false` | Display extended statistical percentiles breakdown (p50, p75, p90, p95, p99) in table output |
-| `--detailed` | | `false` | Include detailed list of individual matching PR records alongside summary |
+| `--detailed` | | `false` | Include detailed list of individual matching PR records in JSON, text, and Markdown outputs (CSV/TSV remain aggregate tables; use `export --csv` for per-PR CSV) |
 
 ### 3. Cache Flags
 Cache commands (`cache list`, `cache status`, `cache migrate`, `cache clean`, `cache path`) only accept cache-specific flags and inherited **Global Flags** (`--repo`, `--no-cache`, `--verbose`, `--page-size`). They do **not** accept PR filtering, timing, or metric grouping flags.
@@ -188,8 +188,8 @@ gh pr-pro
 │   ├── merge         # Cycle time from creation to merge
 │   ├── review        # TTFR and reviewer turnaround latency
 │   ├── draft         # Duration spent in draft mode
-│   ├── pickup        # Queue time from review request to first review
-│   ├── idle          # Inactivity / waiting duration
+│   ├── pickup        # Ready-for-review to first review latency (equivalent to review/TTFR)
+│   ├── idle          # Inactivity duration (currently unimplemented; reports 0s)
 │   └── ci            # CI/CD turnaround times, queue latency, and bottlenecks
 ├── quality
 │   ├── ci            # CI/CD check runs, failure rates, and retries
@@ -218,7 +218,7 @@ gh pr-pro
 ### 1. `gh pr-pro time` (Lifecycle & Latency)
 
 #### `time merge`
-Measures total cycle time from creation/ready-for-review to merge.
+Measures total cycle time from PR creation to merge (`CreatedAt` to `MergedAt`; use `time draft` to inspect draft duration separately).
 
 ```bash
 gh pr-pro time merge --past 90d --group-by month
@@ -263,14 +263,14 @@ gh pr-pro time draft --past 6m --group-by size
 ```
 
 #### `time pickup`
-Measures queue time between review requests and first reviewer action.
+Measures queue latency from ready-for-review to first review submission (`ReadyForReviewAt` to `FirstReviewedAt`). Currently equivalent to `time review` (TTFR) because review-request timeline events are not yet fetched.
 
 ```bash
 gh pr-pro time pickup --past 30d
 ```
 
 #### `time idle`
-Breaks down inactivity duration (waiting on author vs waiting on reviewer).
+Placeholder for PR inactivity duration. Currently unimplemented on fetched PRs (always reports `0s`) because full commit and comment timeline events are not yet fetched.
 
 ```bash
 gh pr-pro time idle --past 60d
@@ -361,7 +361,7 @@ gh pr-pro team throughput --past 1y --group-by month
 ```
 
 #### `team reviews`
-Analyzes review workload distribution across team members. Supports `--bots <exclude|include|only>`, `--bot-users`, and `--bot-pattern` to exclude custom automation accounts or measure AI/bot reviewer coverage and latency.
+Analyzes review workload distribution across team members by defaulting `--group-by` to `reviewer` and aggregating PR-level TTFR across PRs reviewed by each reviewer. Delegates to `time review` (JSON output reports `"domain": "time", "metric": "review"`). Supports `--bots <exclude|include|only>`, `--bot-users`, and `--bot-pattern` to exclude custom automation accounts or measure AI/bot reviewer coverage and latency.
 
 ```bash
 gh pr-pro team reviews --past 90d
@@ -382,14 +382,14 @@ gh pr-pro team unreviewed --past 6m
 ### 5. Root Commands
 
 #### `overview`
-Displays an all-in-one executive scorecard combining key metrics across all domains.
+Displays an all-in-one executive scorecard combining key metrics across all domains. Supports text dashboard (default) and JSON (`--json` / `--format json`); other format flags render the text dashboard and `--group-by`, `--percentiles`, `--detailed` are ignored.
 
 ```bash
 gh pr-pro overview --past 30d
 ```
 
 #### `export`
-Streams unaggregated, per-PR raw records containing all metric dimensions for downstream BI, DuckDB, or Pandas ingestion.
+Streams unaggregated, per-PR raw records containing all metric dimensions for downstream BI, DuckDB, or Pandas ingestion. Outputs JSON by default (overriding inherited `--format text`) or 25-column CSV (`--csv` / `--format csv`); `--tsv` and `--markdown` emit JSON, and `--group-by`, `--percentiles`, `--detailed` are ignored.
 
 > [!NOTE]
 > **Automation & Agent Guidance**:
@@ -498,7 +498,7 @@ group_key,count,p50,p75,p90,p95,p99,mean,min,max,unit
 ## Rate Limits & GraphQL Query Economics
 
 > [!WARNING]
-> **API Rate Limits & 10-Second Request Timeout**: Analyzing large repositories or expansive historical time ranges queries GitHub's GraphQL API. Queries are subject to GitHub's primary point quotas (check anytime with `gh api rate_limit`) and a strict **10-second per-request execution timeout** on GitHub's backend. `gh-pr-pro` defaults to `--page-size 25` and uses local disk caching to prevent timeouts and preserve quota.
+> **API Rate Limits, 10-Second Request Timeout & 2,000-PR Fetch Cap**: Analyzing large repositories or expansive historical time ranges queries GitHub's GraphQL API. Queries are subject to GitHub's primary point quotas (check anytime with `gh api rate_limit`) and a strict **10-second per-request execution timeout** on GitHub's backend. `gh-pr-pro` defaults to `--page-size 25`, caps fresh API fetches at **2,000 PRs per request** (printing a warning to stderr if truncated), and uses local disk caching to prevent timeouts and preserve quota.
 
 GitHub's GraphQL API uses a **point-based rate limit system** and enforces strict backend execution time limits:
 

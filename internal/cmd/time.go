@@ -8,11 +8,11 @@ var timeCmd = &cobra.Command{
 	Use:   "time [subcommand]",
 	Short: "Lifecycle, latency, and duration metrics",
 	Long: `Commands to analyze pull request timing and latency metrics across each lifecycle stage:
-  • merge  - Total cycle time from PR creation/ready-for-review state to merge
+  • merge  - Total cycle time from PR creation to merge
   • review - Time to First Review (TTFR) and reviewer response turnaround
   • draft  - Duration PRs spend in draft mode before marked ready for review
-  • pickup - Queue latency between review requests and first reviewer action
-  • idle   - Inactivity and stalled waiting durations during PR lifecycle
+  • pickup - Latency from ready-for-review to first review (currently equivalent to review/TTFR)
+  • idle   - Inactivity duration during PR lifecycle (currently unimplemented; reports 0s)
   • ci     - CI/CD pipeline execution turnaround, queue latency, and bottleneck checks`,
 	Example: `  # Analyze merge cycle time over the past 90 days grouped by month
   gh pr-pro time merge --past 90d --group-by month
@@ -29,9 +29,10 @@ var timeCmd = &cobra.Command{
 
 var timeMergeCmd = &cobra.Command{
 	Use:   "merge",
-	Short: "Analyze time from PR creation/ready state to merge (Cycle Time)",
-	Long: `Measures total cycle time from when a PR is opened (or converted from draft to ready)
-until it is merged into the base branch. Calculates median (p50), p75, p90, and mean durations.`,
+	Short: "Analyze time from PR creation to merge (Cycle Time)",
+	Long: `Measures total cycle time from when a PR is created until it is merged into the base branch
+(CreatedAt to MergedAt; use "time draft" to analyze draft duration separately). Calculates
+median (p50), p75, p90, and mean durations.`,
 	Example: `  # Monthly merge cycle time trends for the last 6 months
   gh pr-pro time merge --past 6m --group-by month
 
@@ -71,9 +72,10 @@ Helps identify whether PRs are being developed in draft mode for long periods be
 
 var timePickupCmd = &cobra.Command{
 	Use:   "pickup",
-	Short: "Analyze queue time from review request to first review action",
-	Long: `Measures the queue latency between when a reviewer is formally requested on a PR
-and when that reviewer submits their initial review action (approval, comments, or changes requested).`,
+	Short: "Analyze latency from ready-for-review to first review (equivalent to TTFR)",
+	Long: `Measures the queue latency from when a PR is ready for review until the first review
+submission (ReadyForReviewAt to FirstReviewedAt). Currently equivalent to "time review" (TTFR)
+because GitHub review-request timeline events are not yet fetched.`,
 	Example: `  # Review pickup delay for the last 60 days
   gh pr-pro time pickup --past 60d`,
 	RunE: func(cmd *cobra.Command, args []string) error {
@@ -83,9 +85,10 @@ and when that reviewer submits their initial review action (approval, comments, 
 
 var timeIdleCmd = &cobra.Command{
 	Use:   "idle",
-	Short: "Analyze inactivity and waiting time during PR lifecycle",
-	Long: `Measures durations where PRs sit stalled without activity (waiting on author revisions
-vs. waiting on peer reviews).`,
+	Short: "Analyze PR inactivity duration (currently unimplemented; reports 0s)",
+	Long: `Placeholder for measuring PR inactivity durations (waiting on author vs. peer review).
+Currently unimplemented on fetched PRs (always reports 0s) because full commit and comment
+activity timeline events are not yet fetched from GitHub.`,
 	Example: `  # Inactivity duration for open PRs
   gh pr-pro time idle --state open`,
 	RunE: func(cmd *cobra.Command, args []string) error {
