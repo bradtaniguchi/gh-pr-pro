@@ -24,9 +24,9 @@ When running any metric command with `--csv` (e.g. `gh pr-pro time merge --csv`)
   8. `mean`: float formatted to 2 decimals (`%.2f`)
   9. `min`: float formatted to 2 decimals (`%.2f`)
   10. `max`: float formatted to 2 decimals (`%.2f`)
-  11. `unit`: string (e.g., `"seconds"`, `"count"`, `"percent"`, `"lines"`)
+  11. `unit`: string (`"seconds"`, `"percent"`, `"revisions"`, `"lines"`, `"commits"`, `"prs"`)
 
-*Note: For duration metrics where `unit == "seconds"`, `p50` through `mean` are converted to decimal hours before formatting.*
+*Note: For duration metrics where `unit == "seconds"`, `p50` through `mean` are converted to decimal hours (`%.2f`), while `min` and `max` remain raw seconds and `unit` remains `"seconds"`.*
 
 ---
 
@@ -54,7 +54,7 @@ When running `gh pr-pro export --csv`:
   ```
 - **Labels**: multiple labels are joined with `;` (semicolon) to prevent CSV delimiter conflicts.
 - **Timestamps**: RFC3339 format (`2006-01-02T15:04:05Z`) or empty string `""` if event has not occurred.
-- **Durations**: decimal hours formatted with 2 decimal places (`%.2f`) or empty string `""` if event not reached.
+- **Durations**: `ttm_hours`, `ttfr_hours`, and `draft_hours` are decimal hours formatted to 2 decimal places (`%.2f`), or empty string `""` if the event was not reached; `time_to_first_bot_review_seconds` is formatted in seconds (`%.2f`).
 
 ---
 
@@ -91,14 +91,15 @@ When running any metric command with `--json`:
 ```
 
 - Field names MUST remain `snake_case` in JSON serialization.
-- `extra_metrics` is optional; if present, keys depend on domain/metric (e.g. `top_failing` for CI, `approval_rate` for reviews).
-- `prs` is omitted unless `--detailed` flag is enabled.
+- `extra_metrics` is optional; if present, keys depend on domain/metric (e.g., `top_failing` / `failed_rate_percent` for `quality ci`, `avg_queue_seconds` / `top_bottlenecks` for `time ci`).
+- `prs` is populated whenever matching PRs exist (omitted only when empty).
 
 ---
 
 ## 5. Markdown Table Contract
 
-When running with `--markdown` or `--md`:
-- Must begin with header row: `| Group | Count | p50 | p75 | p90 | Mean | Min | Max | Unit |`
-- Must include GFM separator line: `|---|---|---|---|---|---|---|---|---|`
-- Values formatted with clean spacing.
+When running with `--markdown` or `--format md` (`-f md`):
+- Default header row (6 columns): `| Group | Count | p50 | p75 | p90 | Mean |` with GFM separator `|---|---|---|---|---|---|`
+- Extended header row when `--percentiles` is enabled (8 columns): `| Group | Count | p50 | p75 | p90 | p95 | p99 | Mean |` with GFM separator `|---|---|---|---|---|---|---|---|`
+- Duration values are formatted with compact human-readable units (`FormatDurationHours`, e.g., `14.2h`, `2.1d`).
+- When `--detailed` is enabled and matching PRs exist, a `#### Matching PRs (N)` GFM table is appended (`| # | State | Author | Created | Title |`).

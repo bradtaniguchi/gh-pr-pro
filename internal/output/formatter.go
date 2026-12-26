@@ -12,7 +12,15 @@ import (
 	"github.com/brad/gh-pr-pro/internal/metrics"
 )
 
-// RenderOutput formats and writes the provided MetricOutput to the given io.Writer.
+// RenderOptions configures optional rendering behaviors for tabular output formats.
+type RenderOptions struct {
+	// Percentiles includes p95 and p99 columns/values in text and Markdown outputs.
+	Percentiles bool
+	// Detailed appends a matching-PRs table in text and Markdown outputs when DetailedPRs is populated.
+	Detailed bool
+}
+
+// RenderOutput formats and writes the provided MetricOutput to the given io.Writer using default RenderOptions.
 // Supported format strings:
 //   - "text", "table", "" : Formatted terminal-friendly tabular output with ANSI borders and summaries
 //   - "json"              : Pretty-printed JSON object with 2-space indent
@@ -22,6 +30,11 @@ import (
 //
 // Returns an error if an unsupported format is specified or if writing fails.
 func RenderOutput(w io.Writer, out metrics.MetricOutput, format string) error {
+	return RenderOutputWithOptions(w, out, format, RenderOptions{})
+}
+
+// RenderOutputWithOptions formats and writes MetricOutput to w using the specified format and RenderOptions.
+func RenderOutputWithOptions(w io.Writer, out metrics.MetricOutput, format string, opts RenderOptions) error {
 	switch strings.ToLower(format) {
 	case "json":
 		enc := json.NewEncoder(w)
@@ -35,10 +48,10 @@ func RenderOutput(w io.Writer, out metrics.MetricOutput, format string) error {
 		return renderCSV(w, out, '\t')
 
 	case "markdown", "md":
-		return renderMarkdown(w, out)
+		return renderMarkdown(w, out, opts)
 
 	case "text", "table", "":
-		return renderTextTable(w, out)
+		return renderTextTable(w, out, opts)
 
 	default:
 		return fmt.Errorf("unsupported output format: %s (supported: text, json, csv, tsv, markdown)", format)
@@ -98,10 +111,83 @@ func renderCSV(w io.Writer, out metrics.MetricOutput, delimiter rune) error {
 	return nil
 }
 
-func renderMarkdown(w io.Writer, out metrics.MetricOutput) error {
+func renderMarkdown(w io.Writer, out metrics.MetricOutput, opts RenderOptions) error {
 	fmt.Fprintf(w, "### PR Analytics: `%s %s`\n\n", out.Domain, out.Metric)
-	fmt.Fprintf(w, "| Group | Count | p50 | p75 | p90 | Mean |\n")
-	fmt.Fprintf(w, "|---|---|---|---|---|---|\n")
+	if opts.Percentiles {
+		fmt.Fprintf(w, "| Group | Count | p50 | p75 | p90 | p95 | p99 | Mean |\n")
+		fmt.Fprintf(w, "|---|---|---|---|---|---|---|---|\n")
+	} else {
+		fmt.Fprintf(w, "| Group | Count | p50 | p75 | p90 | Mean |\n")
+		fmt.Fprintf(w, "|---|---|---|---|---|---|\n")
+	}
+
+	formatVal := func(s float64, unit string) string {
+		if unit == "seconds" {
+			return metrics.FormatDurationHours(s)
+		}
+		if unit == "percent" {
+			return fmt.Sprintf("%.1f%%", s)
+		}
+		return fmt.Sprintf("%.1f", s)
+	}
+
+	writeGroupRow := func(label string, s metrics.GroupSummary) {
+		if opts.Percentiles {
+			fmt.Fprintf(w, "| **%s** | %d | %s | %s | %s | %s | %s | %s |\n",
+				label, s.Count,
+				formatVal(s.P50, s.Unit),
+				formatVal(s.P75, s.Unit),
+				formatVal(s.P90, s.Unit),
+				formatVal(s.P95, s.Unit),
+				formatVal(s.P99, s.Unit),
+				formatVal(s.Mean, s.Unit),
+			)
+			return
+		}
+		fmt.Fprintf(w, "| **%s** | %d | %s | %s | %s | %s |\n",
+			label, s.Count,
+			formatVal(s.P50, s.Unit),
+			formatVal(s.P75, s.Unit),
+			formatVal(s.P90, s.Unit),
+			formatVal(s.Mean, s.Unit),
+		)
+	}
+
+	if len(out.Groups) > 0 {
+		for _, g := range out.Groups {
+			writeGroupRow(g.GroupKey, g)
+		}
+	} else {
+		writeGroupRow("Total", out.Summary)
+	}
+
+	if opts.Detailed && len(out.DetailedPRs) > 0 {
+		fmt.Fprintf(w, "\n#### Matching PRs (%d)\n\n", len(out.DetailedPRs))
+		fmt.Fprintf(w, "| # | State | Author | Created | Title |\n")
+		fmt.Fprintf(w, "|---|---|---|---|---|\n")
+		for _, pr := range out.DetailedPRs {
+			fmt.Fprintf(w, "| #%d | %s | @%s | %s | %s |\n",
+				pr.Number,
+				pr.State,
+				escapeMarkdownCell(pr.Author),
+				pr.CreatedAt.Format("2006-01-02"),
+				escapeMarkdownCell(pr.Title),
+			)
+		}
+	}
+
+	return nil
+}
+
+func renderTextTable(w io.Writer, out metrics.MetricOutput, opts RenderOptions) error {
+	ruleWidth := 65
+	if opts.Percentiles {
+		ruleWidth = 89
+	}
+
+	headerTitle := fmt.Sprintf("📊 %s %s Analytics", strings.ToUpper(out.Domain), strings.ToUpper(out.Metric))
+	fmt.Fprintln(w, headerTitle)
+	fmt.Fprintln(w, strings.Repeat("━", ruleWidth))
 
 	formatVal := func(s float64, unit string) string {
 		if unit == "seconds" {
@@ -114,18 +200,53 @@ func renderMarkdown(w io.Writer, out metrics.MetricOutput) error {
 	}
 
 	if len(out.Groups) > 0 {
-		for _, g := range out.Groups {
-			fmt.Fprintf(w, "| **%s** | %d | %s | %s | %s | %s |\n",
-				g.GroupKey, g.Count,
-				formatVal(g.P50, g.Unit),
-				formatVal(g.P75, g.Unit),
-				formatVal(g.P90, g.Unit),
-				formatVal(g.Mean, g.Unit),
-			)
+		if opts.Percentiles {
+			fmt.Fprintf(w, "%-16s %-8s %-12s %-12s %-12s %-12s %-12s %-10s\n",
+				"Group", "Count", "p50 (Median)", "p75", "p90", "p95", "p99", "Mean")
+		} else {
+			fmt.Fprintf(w, "%-16s %-8s %-12s %-12s %-12s %-10s\n",
+				"Group", "Count", "p50 (Median)", "p75", "p90", "Mean")
 		}
+		fmt.Fprintln(w, strings.Repeat("─", ruleWidth))
+		for _, g := range out.Groups {
+			if opts.Percentiles {
+				fmt.Fprintf(w, "%-16s %-8d %-12s %-12s %-12s %-12s %-12s %-10s\n",
+					truncate(g.GroupKey, 15),
+					g.Count,
+					formatVal(g.P50, g.Unit),
+					formatVal(g.P75, g.Unit),
+					formatVal(g.P90, g.Unit),
+					formatVal(g.P95, g.Unit),
+					formatVal(g.P99, g.Unit),
+					formatVal(g.Mean, g.Unit),
+				)
+			} else {
+				fmt.Fprintf(w, "%-16s %-8d %-12s %-12s %-12s %-10s\n",
+					truncate(g.GroupKey, 15),
+					g.Count,
+					formatVal(g.P50, g.Unit),
+					formatVal(g.P75, g.Unit),
+					formatVal(g.P90, g.Unit),
+					formatVal(g.Mean, g.Unit),
+				)
+			}
+		}
+		fmt.Fprintln(w, strings.Repeat("─", ruleWidth))
+	}
+
+	s := out.Summary
+	if opts.Percentiles {
+		fmt.Fprintf(w, "Summary: %d PRs analyzed | p50: %s | p75: %s | p90: %s | p95: %s | p99: %s | Mean: %s\n",
+			s.Count,
+			formatVal(s.P50, s.Unit),
+			formatVal(s.P75, s.Unit),
+			formatVal(s.P90, s.Unit),
+			formatVal(s.P95, s.Unit),
+			formatVal(s.P99, s.Unit),
+			formatVal(s.Mean, s.Unit),
+		)
 	} else {
-		s := out.Summary
-		fmt.Fprintf(w, "| **Total** | %d | %s | %s | %s | %s |\n",
+		fmt.Fprintf(w, "Summary: %d PRs analyzed | p50: %s | p75: %s | p90: %s | Mean: %s\n",
 			s.Count,
 			formatVal(s.P50, s.Unit),
 			formatVal(s.P75, s.Unit),
@@ -133,48 +254,6 @@ func renderMarkdown(w io.Writer, out metrics.MetricOutput) error {
 			formatVal(s.Mean, s.Unit),
 		)
 	}
-	return nil
-}
-
-func renderTextTable(w io.Writer, out metrics.MetricOutput) error {
-	headerTitle := fmt.Sprintf("📊 %s %s Analytics", strings.ToUpper(out.Domain), strings.ToUpper(out.Metric))
-	fmt.Fprintln(w, headerTitle)
-	fmt.Fprintln(w, strings.Repeat("━", 65))
-
-	formatVal := func(s float64, unit string) string {
-		if unit == "seconds" {
-			return metrics.FormatDurationHours(s)
-		}
-		if unit == "percent" {
-			return fmt.Sprintf("%.1f%%", s)
-		}
-		return fmt.Sprintf("%.1f", s)
-	}
-
-	if len(out.Groups) > 0 {
-		fmt.Fprintf(w, "%-16s %-8s %-12s %-12s %-12s %-10s\n", "Group", "Count", "p50 (Median)", "p75", "p90", "Mean")
-		fmt.Fprintln(w, strings.Repeat("─", 65))
-		for _, g := range out.Groups {
-			fmt.Fprintf(w, "%-16s %-8d %-12s %-12s %-12s %-10s\n",
-				truncate(g.GroupKey, 15),
-				g.Count,
-				formatVal(g.P50, g.Unit),
-				formatVal(g.P75, g.Unit),
-				formatVal(g.P90, g.Unit),
-				formatVal(g.Mean, g.Unit),
-			)
-		}
-		fmt.Fprintln(w, strings.Repeat("─", 65))
-	}
-
-	s := out.Summary
-	fmt.Fprintf(w, "Summary: %d PRs analyzed | p50: %s | p75: %s | p90: %s | Mean: %s\n",
-		s.Count,
-		formatVal(s.P50, s.Unit),
-		formatVal(s.P75, s.Unit),
-		formatVal(s.P90, s.Unit),
-		formatVal(s.Mean, s.Unit),
-	)
 
 	// Display any extra domain metrics
 	if len(s.ExtraMetrics) > 0 {
@@ -208,14 +287,39 @@ func renderTextTable(w io.Writer, out metrics.MetricOutput) error {
 		}
 	}
 
+	if opts.Detailed && len(out.DetailedPRs) > 0 {
+		fmt.Fprintf(w, "\nMatching PRs (%d):\n", len(out.DetailedPRs))
+		fmt.Fprintf(w, "%-8s %-8s %-16s %-12s %s\n", "#", "State", "Author", "Created", "Title")
+		fmt.Fprintln(w, strings.Repeat("─", ruleWidth))
+		for _, pr := range out.DetailedPRs {
+			cleanTitle := strings.NewReplacer("\r\n", " ", "\n", " ", "\r", " ").Replace(pr.Title)
+			fmt.Fprintf(w, "#%-7d %-8s %-16s %-12s %s\n",
+				pr.Number,
+				pr.State,
+				truncate("@"+pr.Author, 15),
+				pr.CreatedAt.Format("2006-01-02"),
+				truncate(cleanTitle, 50),
+			)
+		}
+	}
+
 	return nil
 }
 
+func escapeMarkdownCell(str string) string {
+	r := strings.NewReplacer("\r\n", " ", "\n", " ", "\r", " ", "|", `\|`)
+	return r.Replace(str)
+}
+
 func truncate(str string, maxLen int) string {
-	if len(str) <= maxLen {
+	runes := []rune(str)
+	if len(runes) <= maxLen {
 		return str
 	}
-	return str[:maxLen-1] + "…"
+	if maxLen <= 1 {
+		return "…"
+	}
+	return string(runes[:maxLen-1]) + "…"
 }
 
 // RenderRawExport serializes unaggregated, individual ProcessedPR records to the given io.Writer.

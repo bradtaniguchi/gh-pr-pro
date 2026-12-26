@@ -6,10 +6,10 @@ import (
 
 var codeCmd = &cobra.Command{
 	Use:   "code [subcommand]",
-	Short: "Code change size, commits, and complexity metrics",
-	Long: `Commands to analyze pull request size, blast radius, commit topology, and code modifications:
-  • size    - Lines added/deleted, total diff size, files changed, and S/M/L/XL sizing
-  • commits - Commit count per PR and pushing patterns`,
+	Short: "Code change size and commit count metrics",
+	Long: `Commands to analyze pull request size (lines changed) and commit counts:
+  • size    - Lines changed (additions + deletions) with S/M/L/XL bucketing via --group-by size
+  • commits - Commit count per PR`,
 	Example: `  # Breakdown PR size distribution grouped by author
   gh pr-pro code size --past 90d --group-by author
 
@@ -19,9 +19,10 @@ var codeCmd = &cobra.Command{
 
 var codeSizeCmd = &cobra.Command{
 	Use:   "size",
-	Short: "Analyze line additions, deletions, modified files, and S/M/L/XL sizing",
-	Long: `Measures PR change volume including additions, deletions, and changed files.
-Categorizes PRs into size buckets: XS (1-9), S (10-99), M (100-499), L (500-999), and XL (1000+ lines).`,
+	Short: "Analyze lines changed per PR (additions + deletions) with S/M/L/XL bucketing",
+	Long: `Reports the distribution (mean/percentiles) of total lines changed (additions + deletions) per PR.
+Use --group-by size to bucket PRs into S (<100), M (100-499), L (500-999), and XL (1000+) lines.
+Changed-file counts are available via --min-files/--max-files filters and JSON/export records.`,
 	Example: `  # Size distribution for the past 6 months grouped by month
   gh pr-pro code size --past 6m --group-by month
 
@@ -34,8 +35,8 @@ Categorizes PRs into size buckets: XS (1-9), S (10-99), M (100-499), L (500-999)
 
 var codeCommitsCmd = &cobra.Command{
 	Use:   "commits",
-	Short: "Analyze commit count per PR and pushing patterns",
-	Long:  `Measures the number of commits per pull request to help assess PR atomicity and development habits.`,
+	Short: "Analyze commit count per PR",
+	Long:  `Measures the distribution of commit counts per pull request.`,
 	Example: `  # Commits per PR over the past 90 days
   gh pr-pro code commits --past 90d`,
 	RunE: func(cmd *cobra.Command, args []string) error {

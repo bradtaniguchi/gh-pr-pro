@@ -196,7 +196,7 @@ type FilterOptions struct {
 	HeadBranch string
 	// Milestone filters PRs belonging to a specific milestone title.
 	Milestone string
-	// Checks filters PRs by CI status: "all", "success", "failure", "pending".
+	// Checks filters PRs by CI status: "all", "success", "failure", "timed_out", "cancelled", "pending".
 	Checks string
 	// MinLines filters PRs with total diff (additions + deletions) >= MinLines.
 	MinLines int

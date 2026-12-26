@@ -25,10 +25,12 @@ var (
 var cacheCmd = &cobra.Command{
 	Use:   "cache [command]",
 	Short: "Inspect, list, clean, and manage local PR disk cache",
-	Long: `Inspect and manage the local persistent PR cache stored under ~/.cache/gh-pr-pro/.
+	Long: `Inspect and manage the local persistent PR cache stored under $HOME/.cache/gh-pr-pro/ (all platforms).
 
-The cache stores immutable historical PR records and incremental sync state to accelerate
-subsequent queries and prevent GitHub GraphQL API rate limit exhaustion.`,
+The cache stores fetched PR records per repository (refreshed via incremental delta sync) to
+accelerate subsequent queries and prevent GitHub GraphQL API rate limit exhaustion.
+Subcommands 'migrate' and 'clean' accept [owner/repo] as an argument or via -R owner/repo
+(without a HOST/ prefix).`,
 	Example: `  # List all cached repositories and disk space usage
   gh pr-pro cache list
 
@@ -120,7 +122,7 @@ var cacheListCmd = &cobra.Command{
 var cacheStatusCmd = &cobra.Command{
 	Use:     "status",
 	Aliases: []string{"check", "doctor"},
-	Short:   "Check cache health, schema versions, and migration status",
+	Short:   "Summarize cache health counts (current, outdated, future, corrupt) and schema versions",
 	Example: `  # Check cache health and migration status
   gh pr-pro cache status
 
@@ -214,7 +216,10 @@ var cacheStatusCmd = &cobra.Command{
 var cacheMigrateCmd = &cobra.Command{
 	Use:     "migrate [owner/repo]",
 	Aliases: []string{"upgrade"},
-	Short:   "Migrate outdated cache files to the current schema version",
+	Short:   "Migrate migratable outdated cache files to the current schema version",
+	Long: `Upgrades outdated cache files that support offline migration to the current package version.
+With --all, outdated entries requiring a fresh API fetch are skipped (use 'cache clean --outdated'
+to remove them). Accepts [owner/repo] or -R owner/repo.`,
 	Example: `  # Migrate cache for a specific repository
   gh pr-pro cache migrate cli/cli
 
@@ -276,7 +281,12 @@ var cacheMigrateCmd = &cobra.Command{
 var cacheCleanCmd = &cobra.Command{
 	Use:     "clean [owner/repo]",
 	Aliases: []string{"clear", "delete", "rm"},
-	Short:   "Delete cached PR records for a specific repository or all repositories",
+	Short:   "Delete cached PR records for a specific repository, by status, or all repositories",
+	Long: `Deletes cached PR files from the local cache directory.
+Flags are evaluated in precedence order (--outdated > --corrupt > --all > [owner/repo] / -R);
+only the highest-precedence option runs. --outdated deletes all older-version files (including
+migratable ones) while preserving newer-version files; --all deletes all files including newer-version
+caches.`,
 	Example: `  # Delete cache for a specific repository
   gh pr-pro cache clean cli/cli
 
@@ -378,10 +388,10 @@ func formatByteSize(bytes int64) string {
 func init() {
 	cacheListCmd.Flags().BoolVar(&flagCacheListJSON, "json", false, "Output cached entries in JSON format")
 	cacheStatusCmd.Flags().BoolVar(&flagCacheStatusJSON, "json", false, "Output cache status in JSON format")
-	cacheMigrateCmd.Flags().BoolVar(&flagCacheMigrateAll, "all", false, "Migrate all outdated cached repository records")
+	cacheMigrateCmd.Flags().BoolVar(&flagCacheMigrateAll, "all", false, "Migrate all migratable outdated cached repository records (skips entries requiring refetch)")
 	cacheMigrateCmd.Flags().BoolVar(&flagCacheMigrateDryRun, "dry-run", false, "Preview cache migration without modifying files on disk")
-	cacheCleanCmd.Flags().BoolVar(&flagCacheAll, "all", false, "Clear all cached repository records")
-	cacheCleanCmd.Flags().BoolVar(&flagCacheOutdated, "outdated", false, "Clear only outdated cache entries requiring refresh")
+	cacheCleanCmd.Flags().BoolVar(&flagCacheAll, "all", false, "Clear all cached repository records (including newer-version caches)")
+	cacheCleanCmd.Flags().BoolVar(&flagCacheOutdated, "outdated", false, "Clear all older-version cache entries (including migratable ones; never deletes newer-version files)")
 	cacheCleanCmd.Flags().BoolVar(&flagCacheCorrupt, "corrupt", false, "Clear only corrupted cache files with invalid JSON")
 
 	cacheCmd.AddCommand(cacheListCmd)

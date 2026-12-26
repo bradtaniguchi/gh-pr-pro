@@ -112,7 +112,7 @@ Available across **all** commands and subcommands (including `time`, `quality`, 
 | Flag | Short | Default | Description |
 |---|---|---|---|
 | `--repo` | `-R` | current | Target repository in `[HOST/]OWNER/REPO` format (defaults to current git repository) |
-| `--no-cache` | | `false` | Bypass local disk cache (`~/.cache/gh-pr-pro/`) and force a complete fresh fetch from GitHub API |
+| `--no-cache` | | `false` | Do not read or write local disk cache (`$HOME/.cache/gh-pr-pro/`); fetch fresh from GitHub (disables offline fallback) |
 | `--verbose` | `-v` | `false` | Print verbose progress, timestamped network latency, and cache activity logs to stderr |
 | `--page-size` | | `25` | GraphQL page size for PR queries (1 to 100 max, default: 25). Lower values (10–30) avoid GitHub 10s query execution timeouts / HTTP 504 on large repositories |
 
@@ -122,9 +122,9 @@ Available on metric domain commands (`time`, `quality`, `code`, `team`), `overvi
 #### Time Window Flags
 | Flag | Short | Default | Description |
 |---|---|---|---|
-| `--past` | `-p` | `30d` | Relative historical time range to analyze from now (`7d`, `30d`, `6m`, `1y`, `3y`) |
-| `--since` | | `""` | Filter PRs created on or after specific date in `YYYY-MM-DD` format |
-| `--until` | | `""` | Filter PRs created on or before specific date in `YYYY-MM-DD` format |
+| `--past` | `-p` | `30d` | Relative time range ending now (or at end of `--until` if set) using `<N><d\|w\|m\|y>` units (`m`=months; `7d`, `2w`, `30d`, `6m`, `1y`; no `all` keyword). Ignored when `--since` is set. Fresh API fetches cap at the most recent 2,000 PRs. |
+| `--since` | | `""` | Filter PRs created on or after specific date in `YYYY-MM-DD` format (UTC; overrides `--past`) |
+| `--until` | | `""` | Filter PRs created on or before specific date in `YYYY-MM-DD` format (UTC, inclusive through end of day; must not be before `--since`) |
 
 #### PR Filtering & Search Flags
 | Flag | Short | Default | Description |
@@ -133,18 +133,18 @@ Available on metric domain commands (`time`, `quality`, `code`, `team`), `overvi
 | `--reviewer` | `-r` | `""` | Filter PRs reviewed by specific user who submitted a review (e.g., `mona` or `@mona`) |
 | `--assignee` | | `""` | Filter PRs assigned to specific user |
 | `--review-requested` | | `""` | Filter PRs with pending review request for specific user |
-| `--state` | `-s` | `all` | Filter PRs by lifecycle state: `all` (default), `merged`, `open`, `closed` |
-| `--draft` | | `all` | Filter PRs by draft status: `all` (default), `true` (drafts only), `false` (ready for review only) |
-| `--review-state` | | `all` | Filter PRs by review verdict: `all`, `approved`, `changes_requested`, `commented`, `none` |
+| `--state` | `-s` | `all` | Filter PRs by lifecycle state: `all` (default), `merged`, `open`, `closed` (closed without merging) |
+| `--draft` | | `all` | Filter PRs by draft status: `all` (default), `true` (`yes`/`draft`), `false` (`no`/`ready`) |
+| `--review-state` | | `all` | Filter PRs having at least one review in state: `all`, `approved`, `changes_requested` (`changes-requested`), `commented`, `none` (`unreviewed`; after bot policy) |
 | `--label` | `-l` | `""` | Filter PRs matching comma-separated labels (AND matching, e.g., `bug,frontend`) |
 | `--base` | `-b` | `""` | Filter PRs targeting specific base branch (e.g., `main`) |
-| `--head` | | `""` | Filter PRs originating from specific source/head branch pattern (e.g., `feature/auth`) |
+| `--head` | | `""` | Filter PRs whose head branch equals or contains this case-insensitive substring (e.g., `feature/auth`) |
 | `--milestone` | | `""` | Filter PRs assigned to specific milestone title |
-| `--checks` | | `all` | Filter PRs by CI/CD status: `all`, `success`, `failure`, `timed_out`, `cancelled`, `pending` |
-| `--has-conflicts` | | `all` | Filter PRs by merge conflict status: `all`, `true`, `false` |
+| `--checks` | | `all` | Filter PRs by CI outcome: `all`, `success` (`passed`), `failure` (`failed`), `timed_out` (`timeout`), `cancelled` (`canceled`), `pending` (pending or no runs) |
+| `--has-conflicts` | | `all` | Filter PRs by merge conflict status: `all`, `true` (`yes`), `false` (`no`) |
 | `--min-lines` / `--max-lines` | | `0` | Filter PRs by total diff size (additions + deletions) threshold |
 | `--min-files` / `--max-files` | | `0` | Filter PRs by modified file count threshold |
-| `--search` | `-S` | `""` | Search keywords in PR title, body, or head branch |
+| `--search` | `-S` | `""` | Case-insensitive substring match in PR title, body, or head branch |
 | `--bots` | | `exclude` | Handle bot reviews in metrics and filters: `exclude` (default, human-only), `include` (human + bot), or `only` (bot reviews only) |
 | `--bot-users` | | `""` | Comma-separated extra reviewer usernames to classify as bots (e.g., `merge-watch,ci-bot`) |
 | `--bot-pattern` | | `""` | Regular expression pattern to classify matching reviewer usernames as bots (e.g., `-bot$\|^svc-`) |
@@ -152,7 +152,7 @@ Available on metric domain commands (`time`, `quality`, `code`, `team`), `overvi
 #### Aggregation & Grouping Flags
 | Flag | Short | Default | Description |
 |---|---|---|---|
-| `--group-by` | `-g` | `none` | Aggregation dimension: `day`, `week`, `month`, `quarter`, `year`, `author`, `reviewer`, `label`, `base`, `size` |
+| `--group-by` | `-g` | `none` | Aggregation dimension: `none` (default), `day`, `week`, `month`, `quarter`, `year`, `author`, `reviewer`, `label` (first label), `base` (alias `branch`), `size` (unknown values fall back to `month`) |
 
 #### Output & Formatting Flags
 | Flag | Short | Default | Description |
@@ -163,19 +163,19 @@ Available on metric domain commands (`time`, `quality`, `code`, `team`), `overvi
 | `--tsv` | | `false` | Shortcut for `--format tsv` |
 | `--markdown` | | `false` | Shortcut for `--format markdown` |
 | `--percentiles` | | `false` | Display extended statistical percentiles breakdown (p50, p75, p90, p95, p99) in table output |
-| `--detailed` | | `false` | Include detailed list of individual matching PR records alongside summary |
+| `--detailed` | | `false` | Append a matching-PRs table in text and Markdown outputs (JSON includes `prs` by default; CSV/TSV remain aggregate tables; use `export --csv` for per-PR CSV) |
 
 ### 3. Cache Flags
-Cache commands (`cache list`, `cache status`, `cache migrate`, `cache clean`, `cache path`) only accept cache-specific flags and inherited **Global Flags** (`--repo`, `--no-cache`, `--verbose`, `--page-size`). They do **not** accept PR filtering, timing, or metric grouping flags.
+Cache commands (`cache list` [`ls`], `cache status` [`check`, `doctor`], `cache migrate` [`upgrade`], `cache clean` [`clear`, `delete`, `rm`], `cache path` [`dir`]) only accept cache-specific flags and inherited **Global Flags** (`--repo` works as target `owner/repo` for `migrate`/`clean` without a `HOST/` prefix; `--no-cache`, `--verbose`, and `--page-size` are ignored). They do **not** accept PR filtering, timing, or metric grouping flags.
 
 | Subcommand | Flag | Default | Description |
 |---|---|---|---|
 | `cache list` | `--json` | `false` | Output cached repository list in JSON format |
-| `cache status` | `--json` | `false` | Output cache health and migration status in JSON format |
-| `cache migrate` | `--all` | `false` | Migrate all outdated cached repository records |
+| `cache status` | `--json` | `false` | Output cache health counts and schema versions in JSON format |
+| `cache migrate` | `--all` | `false` | Migrate all migratable outdated cached repository records (skips entries requiring refetch) |
 | `cache migrate` | `--dry-run` | `false` | Preview cache migration without modifying files on disk |
-| `cache clean` | `--all` | `false` | Clear all cached repository records |
-| `cache clean` | `--outdated` | `false` | Clear only outdated cache entries requiring refresh |
+| `cache clean` | `--all` | `false` | Clear all cached repository records (including newer-version caches) |
+| `cache clean` | `--outdated` | `false` | Clear all older-version cache entries (including migratable ones; never deletes newer-version files) |
 | `cache clean` | `--corrupt` | `false` | Clear only corrupted cache files with invalid JSON |
 
 ---
@@ -188,27 +188,27 @@ gh pr-pro
 │   ├── merge         # Cycle time from creation to merge
 │   ├── review        # TTFR and reviewer turnaround latency
 │   ├── draft         # Duration spent in draft mode
-│   ├── pickup        # Queue time from review request to first review
-│   ├── idle          # Inactivity / waiting duration
-│   └── ci            # CI/CD turnaround times, queue latency, and bottlenecks
+│   ├── pickup        # Ready-for-review to first review latency (equivalent to review/TTFR)
+│   ├── idle          # Inactivity duration (currently unimplemented; yields no samples)
+│   └── ci            # CI/CD wall-clock duration on latest commit and bottleneck checks
 ├── quality
-│   ├── ci            # CI/CD check runs, failure rates, and retries
-│   ├── rework        # Review roundtrips and post-review churn
-│   ├── conflicts     # Merge conflicts frequency and resolution time
-│   └── reverts       # Post-merge revert rate and time-to-revert
+│   ├── ci            # Latest-commit CI failure rates and per-check failure counts
+│   ├── rework        # CHANGES_REQUESTED review counts per PR
+│   ├── conflicts     # Fetch-time CONFLICTING PR snapshot percentage
+│   └── reverts       # Revert PR percentage (detected by title or label)
 ├── code
-│   ├── size          # Lines added/deleted, files changed, sizing
-│   └── commits       # Commit count per PR and commit distribution
+│   ├── size          # Lines changed distribution (additions + deletions; S/M/L/XL with --group-by size)
+│   └── commits       # Commit count per PR
 ├── team
-│   ├── throughput    # PR velocity (opened vs merged vs closed)
-│   ├── reviews       # Review distribution and workload balance
-│   └── unreviewed    # Self-merged / bypass review percentage
+│   ├── throughput    # PR cohort outcomes (opened vs merged vs closed) and open backlog delta
+│   ├── reviews       # Review distribution and TTFR by reviewer
+│   └── unreviewed    # Merged PRs with zero external peer reviews
 ├── overview          # Composite executive scorecard
 ├── export            # Raw data streaming (JSON/CSV)
-└── cache             # Manage local persistent disk cache
+└── cache             # Manage local persistent disk cache ($HOME/.cache/gh-pr-pro/)
     ├── list          # List cached repositories and disk sizes
-    ├── status        # Inspect cache health, schema versions, and migration guidance
-    ├── migrate       # Upgrade outdated cache files to current schema version
+    ├── status        # Summarize cache health counts and schema versions
+    ├── migrate       # Upgrade migratable outdated cache files to current schema version
     ├── clean         # Clear cache for a repo, outdated, corrupt, or all repos
     └── path          # Print local cache filesystem path
 ```
@@ -218,7 +218,7 @@ gh pr-pro
 ### 1. `gh pr-pro time` (Lifecycle & Latency)
 
 #### `time merge`
-Measures total cycle time from creation/ready-for-review to merge.
+Measures total cycle time from PR creation to merge (`CreatedAt` to `MergedAt`; use `time draft` to inspect draft duration separately).
 
 ```bash
 gh pr-pro time merge --past 90d --group-by month
@@ -256,28 +256,28 @@ Summary: 92 PRs analyzed | p50: 2.2h | p75: 4.8h | p90: 12.0h | Mean: 3.5h
 ```
 
 #### `time draft`
-Measures how long PRs remain in draft status before ready for review.
+Measures cumulative time PRs spent in draft status across all draft periods (still-draft PRs measured to close time or now; only PRs ever in draft contribute timing samples).
 
 ```bash
 gh pr-pro time draft --past 6m --group-by size
 ```
 
 #### `time pickup`
-Measures queue time between review requests and first reviewer action.
+Measures queue latency from ready-for-review to first review submission (`ReadyForReviewAt` to `FirstReviewedAt`). Currently equivalent to `time review` (TTFR) because review-request timeline events are not yet fetched.
 
 ```bash
 gh pr-pro time pickup --past 30d
 ```
 
 #### `time idle`
-Breaks down inactivity duration (waiting on author vs waiting on reviewer).
+Placeholder for PR inactivity duration. Currently unimplemented on fetched PRs (yields no timing samples, showing `0s`) because full commit and comment timeline events are not yet fetched.
 
 ```bash
 gh pr-pro time idle --past 60d
 ```
 
 #### `time ci`
-Measures automated CI/CD pipeline turnaround times, runner queue dispatch delays, and critical path bottleneck checks.
+Measures CI/CD pipeline wall-clock duration over CheckRuns on each PR's latest commit (StatusContexts excluded) and counts slowest critical-path checks. Add `--json` for `avg_queue_seconds` and `total_compute_seconds` extras.
 
 ```bash
 gh pr-pro time ci --past 60d --percentiles
@@ -288,7 +288,7 @@ gh pr-pro time ci --past 60d --percentiles
 ### 2. `gh pr-pro quality` (CI/CD, Churn & Stability)
 
 #### `quality ci`
-Analyzes CI/CD check suite stability, failure rates, and rerun counts.
+Evaluates latest-commit CI status rollups: reports the percentage of PRs with failed/timed-out checks, failed check-run totals, and per-check failure counts.
 
 ```bash
 gh pr-pro quality ci --past 60d --group-by week
@@ -311,21 +311,21 @@ Top Failing Check Suites:
 ```
 
 #### `quality rework`
-Measures review roundtrips and commits pushed after the initial review.
+Counts `CHANGES_REQUESTED` review submissions per PR (self-reviews excluded; bot reviews excluded unless `--bots include|only`; does not track commits pushed after review).
 
 ```bash
 gh pr-pro quality rework --past 90d --group-by author
 ```
 
 #### `quality conflicts`
-Tracks PRs experiencing merge conflicts and resolution overhead.
+Reports the percentage of PRs flagged `CONFLICTING` by GitHub at fetch time (point-in-time snapshot; does not measure resolution time).
 
 ```bash
-gh pr-pro quality conflicts --past 6m
+gh pr-pro quality conflicts --past 6m --state open
 ```
 
 #### `quality reverts`
-Tracks PRs reverted after merge and time elapsed before reversion.
+Reports the percentage of PRs that are themselves reverts (detected by title starting with `Revert "` / `Revert:` or a label containing `revert`; does not link to original PRs or measure time-to-revert).
 
 ```bash
 gh pr-pro quality reverts --past 1y
@@ -333,17 +333,17 @@ gh pr-pro quality reverts --past 1y
 
 ---
 
-### 3. `gh pr-pro code` (Size, Commits & Scope)
+### 3. `gh pr-pro code` (Size & Commits)
 
 #### `code size`
-Evaluates line additions, deletions, modified files, and size distributions (S/M/L/XL).
+Reports the distribution of total lines changed (`additions + deletions`) per PR; use `--group-by size` for S/M/L/XL bucketing (`S <100`, `M 100-499`, `L 500-999`, `XL 1000+`).
 
 ```bash
 gh pr-pro code size --past 30d --group-by month
 ```
 
 #### `code commits`
-Measures commit volume per PR and evaluates pull request atomicity.
+Measures the distribution of commit counts per PR.
 
 ```bash
 gh pr-pro code commits --past 90d
@@ -354,14 +354,14 @@ gh pr-pro code commits --past 90d
 ### 4. `gh pr-pro team` (Throughput, Load & Flow)
 
 #### `team throughput`
-Tracks PR velocity: opened vs merged vs closed PRs and net backlog delta.
+For PRs created in the selected window, reports opened, merged, and closed counts by current state and `backlog_delta` (cohort PRs still open).
 
 ```bash
 gh pr-pro team throughput --past 1y --group-by month
 ```
 
 #### `team reviews`
-Analyzes review workload distribution across team members. Supports `--bots <exclude|include|only>`, `--bot-users`, and `--bot-pattern` to exclude custom automation accounts or measure AI/bot reviewer coverage and latency.
+Analyzes review workload distribution across team members by defaulting `--group-by` to `reviewer` and aggregating PR-level TTFR across PRs reviewed by each reviewer. Delegates to `time review` (JSON output reports `"domain": "time", "metric": "review"`). Supports `--bots <exclude|include|only>`, `--bot-users`, and `--bot-pattern` to exclude custom automation accounts or measure AI/bot reviewer coverage and latency.
 
 ```bash
 gh pr-pro team reviews --past 90d
@@ -370,7 +370,7 @@ gh pr-pro time review --past 30d --bot-users merge-watch --bots exclude
 ```
 
 #### `team unreviewed`
-Identifies PRs merged without external reviews or bypassing review policies.
+Reports the percentage of filtered PRs (add `--state merged` to restrict the denominator to merged PRs) merged with zero non-author peer reviews (honors `--bots`; merger identity is not inspected).
 
 ```bash
 gh pr-pro team unreviewed --past 6m
@@ -382,14 +382,14 @@ gh pr-pro team unreviewed --past 6m
 ### 5. Root Commands
 
 #### `overview`
-Displays an all-in-one executive scorecard combining key metrics across all domains.
+Displays an all-in-one executive scorecard combining key metrics across all domains. Supports text dashboard (default) and JSON (`--json` / `--format json`); other format flags render the text dashboard and `--group-by`, `--percentiles`, `--detailed` are ignored.
 
 ```bash
 gh pr-pro overview --past 30d
 ```
 
 #### `export`
-Streams unaggregated, per-PR raw records containing all metric dimensions for downstream BI, DuckDB, or Pandas ingestion.
+Streams unaggregated, per-PR raw records containing all metric dimensions for downstream BI, DuckDB, or Pandas ingestion. Outputs JSON by default (overriding inherited `--format text`) or 25-column CSV (`--csv` / `--format csv`); `--tsv` and `--markdown` emit JSON, and `--group-by`, `--percentiles`, `--detailed` are ignored.
 
 > [!NOTE]
 > **Automation & Agent Guidance**:
@@ -484,13 +484,13 @@ When passing `--json` (e.g., `gh pr-pro time merge --past 30d --group-by week --
 ```
 
 ### CSV Output
-When passing `--csv` (e.g., `gh pr-pro time merge --past 30d --group-by week --csv`):
+When passing `--csv` (e.g., `gh pr-pro time merge --past 30d --group-by week --csv`), duration percentiles (`p50`..`p99`) and `mean` are formatted as decimal hours while `min`/`max` remain raw seconds and `unit` remains `seconds`:
 
 ```csv
 group_key,count,p50,p75,p90,p95,p99,mean,min,max,unit
-2025-W32,45,13.00,23.00,43.00,55.00,70.00,19.78,1.00,80.00,seconds
-2025-W33,51,11.50,19.80,38.20,48.00,62.00,17.10,0.50,75.00,seconds
-2025-W34,48,16.00,31.40,54.00,68.00,85.00,24.60,2.00,90.00,seconds
+2025-W32,45,13.00,23.00,43.00,55.00,70.00,19.78,3600.00,288000.00,seconds
+2025-W33,51,11.50,19.80,38.20,48.00,62.00,17.10,1800.00,270000.00,seconds
+2025-W34,48,16.00,31.40,54.00,68.00,85.00,24.60,7200.00,324000.00,seconds
 ```
 
 ---
@@ -498,7 +498,7 @@ group_key,count,p50,p75,p90,p95,p99,mean,min,max,unit
 ## Rate Limits & GraphQL Query Economics
 
 > [!WARNING]
-> **API Rate Limits & 10-Second Request Timeout**: Analyzing large repositories or expansive historical time ranges queries GitHub's GraphQL API. Queries are subject to GitHub's primary point quotas (check anytime with `gh api rate_limit`) and a strict **10-second per-request execution timeout** on GitHub's backend. `gh-pr-pro` defaults to `--page-size 25` and uses local disk caching to prevent timeouts and preserve quota.
+> **API Rate Limits, 10-Second Request Timeout & 2,000-PR Fetch Cap**: Analyzing large repositories or expansive historical time ranges queries GitHub's GraphQL API. Queries are subject to GitHub's primary point quotas (check anytime with `gh api rate_limit`) and a strict **10-second per-request execution timeout** on GitHub's backend. `gh-pr-pro` defaults to `--page-size 25`, caps fresh API fetches at the **most recent 2,000 PRs per fetch** (printing a warning to stderr if truncated and skipping cache overwrite on warm caches to avoid gaps), and uses local disk caching to prevent timeouts and preserve quota.
 
 GitHub's GraphQL API uses a **point-based rate limit system** and enforces strict backend execution time limits:
 

@@ -13,7 +13,8 @@ import (
 //   - Size classification (S, M, L, XL) based on total line additions and deletions
 //   - Revert detection via PR titles ("revert ...") and label annotations
 //   - Cumulative draft duration and exact ReadyForReviewAt timestamps from timeline events
-//   - Reviewer metrics, filtering out bots and self-reviews to compute Time to First Review (TTFR),
+//   - Reviewer metrics, filtering out self-reviews while retaining human and bot reviews
+//     (tagged with IsBot for query-time --bots projection) to compute Time to First Review (TTFR),
 //     individual reviewer response times, and CHANGES_REQUESTED rework roundtrips
 //   - Pickup queue latency and total Time to Merge (Cycle Time)
 //   - CI status check rollup analysis to identify failed check runs and failing suite names

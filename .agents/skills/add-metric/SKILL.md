@@ -93,9 +93,9 @@ Open [`internal/metrics/calculator.go`](file:///Users/brad/Projects/gh-pr-pro/in
 
 1. **Extract and compute** the metric from the raw `node api.GraphQLPRNode`.
 2. **Zero-Panic Policy**: Never call `panic()` or allow nil pointer dereferences. Handle missing timestamps, empty slices, and null authors gracefully.
-3. **Bot & Self-Review Filtering**: Exclude bots (`[bot]` suffix) and author self-reviews where applicable:
+3. **Bot & Self-Review Handling**: Exclude empty logins and author self-reviews in `ProcessPRNode`, but **retain bot reviews** tagged with `IsBot: isDefaultBotLogin(login)` so `ApplyBotPolicy` in `FilterPRs` can project `--bots <exclude|include|only>`, `--bot-users`, and `--bot-pattern` at query time:
    ```go
-   if login == "" || strings.HasSuffix(login, "[bot]") || login == node.Author.Login {
+   if login == "" || login == node.Author.Login {
        continue
    }
    ```
