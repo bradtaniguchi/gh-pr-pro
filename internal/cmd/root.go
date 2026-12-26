@@ -70,10 +70,10 @@ var RootCmd = &cobra.Command{
 analytics, cycle times, review turnaround, CI stability, team velocity, and multi-format data export.
 
 It calculates statistical percentiles (p50, p75, p90, p95, p99), distributions, and trends across:
-  • time     - Lifecycle stages (merge cycle time, TTFR review latency, draft duration, pickup queue, idle time, CI duration)
-  • quality  - CI/CD check suite pass/fail rates, review rework cycles, merge conflicts, and reverts
-  • code     - Lines changed (additions/deletions), files modified, S/M/L/XL sizing, and commit topology
-  • team     - PR velocity throughput, reviewer workload distribution, and unreviewed PR bypass rates
+  • time     - Lifecycle stages (merge cycle time, TTFR review latency, draft duration, pickup queue, idle time [unimplemented], CI duration)
+  • quality  - CI/CD check suite failure rates, review rework cycles, merge conflicts, and revert PRs
+  • code     - Lines changed (additions/deletions), S/M/L/XL sizing, and commit counts
+  • team     - PR cohort throughput, reviewer workload distribution, and unreviewed PR rate
   • overview - Multi-domain executive scorecard
   • export   - Raw, flattened per-PR records streaming for data pipelines (CSV/JSON)
   • cache    - Manage local repository cache files (list, status, migrate, clean, path)
@@ -91,7 +91,7 @@ It calculates statistical percentiles (p50, p75, p90, p95, p99), distributions, 
 		"  • Default Time Window: All commands default to `--past 30d`. When analyzing custom ranges\n" +
 		"    or historical data, always pass `--past <duration>` (e.g. `--past 90d`, `--past 1y`)\n" +
 		"    or `--since <YYYY-MM-DD>` (optionally with `--until`). Fresh API fetches are capped at\n" +
-		"    2,000 PRs per request (warning printed to stderr if truncated).\n" +
+		"    the most recent 2,000 PRs per fetch (warning printed to stderr if truncated).\n" +
 		"  • Data Pipelines: Reserve `export` strictly for external ETL streaming (DuckDB, Pandas,\n" +
 		"    Snowflake, PostgreSQL). Avoid `export` for aggregate analysis.",
 	Example: `  # Analyze time to merge over the last 90 days grouped by month
@@ -121,7 +121,7 @@ func Execute() error {
 func init() {
 	// Global Repository & Diagnostic Flags (Persistent on RootCmd)
 	RootCmd.PersistentFlags().StringVarP(&flagRepo, "repo", "R", "", "Target repository in '[HOST/]OWNER/REPO' format (defaults to current repository)")
-	RootCmd.PersistentFlags().BoolVar(&flagNoCache, "no-cache", false, "Bypass local disk cache (~/.cache/gh-pr-pro/) and force a complete fresh fetch from GitHub API")
+	RootCmd.PersistentFlags().BoolVar(&flagNoCache, "no-cache", false, "Do not read or write local disk cache (~/.cache/gh-pr-pro/); fetch fresh from GitHub (disables offline fallback)")
 	RootCmd.PersistentFlags().BoolVarP(&flagVerbose, "verbose", "v", false, "Print verbose progress, timestamped network latency, and cache activity to stderr")
 	RootCmd.PersistentFlags().IntVar(&flagPageSize, "page-size", 25, "GraphQL page size for fetching pull requests (1-100, default: 25; lower values avoid GitHub 10s query timeouts / HTTP 504 on large repos)")
 
@@ -153,27 +153,27 @@ func init() {
 
 // attachTimeFlags registers historical time range and date boundary flags on a command.
 func attachTimeFlags(cmd *cobra.Command) {
-	cmd.PersistentFlags().StringVarP(&flagPast, "past", "p", "30d", "Relative historical time range from now using <N><d|w|m|y> units (e.g., '7d', '2w', '30d', '6m', '1y'; no 'all' keyword)")
-	cmd.PersistentFlags().StringVar(&flagSince, "since", "", "Filter PRs created on or after specific date in 'YYYY-MM-DD' format (e.g., '2025-01-01')")
-	cmd.PersistentFlags().StringVar(&flagUntil, "until", "", "Filter PRs created on or before specific date in 'YYYY-MM-DD' format (e.g., '2025-12-31')")
+	cmd.PersistentFlags().StringVarP(&flagPast, "past", "p", "30d", "Relative time range ending now (or at end of --until if set), using <N><d|w|m|y> units (m=months; e.g., '7d', '2w', '30d', '6m', '1y'; no 'all' keyword). Ignored when --since is set")
+	cmd.PersistentFlags().StringVar(&flagSince, "since", "", "Filter PRs created on or after specific date in 'YYYY-MM-DD' format (UTC; overrides --past; e.g., '2025-01-01')")
+	cmd.PersistentFlags().StringVar(&flagUntil, "until", "", "Filter PRs created on or before specific date in 'YYYY-MM-DD' format (UTC, inclusive through end of day; must not be before --since; e.g., '2025-12-31')")
 }
 
 // attachFilterFlags registers PR lifecycle, author, review, label, and sizing filter flags on a command.
 func attachFilterFlags(cmd *cobra.Command) {
-	cmd.PersistentFlags().StringVarP(&flagSearch, "search", "S", "", "Search query to filter PRs containing matching text in title, description body, or head branch")
+	cmd.PersistentFlags().StringVarP(&flagSearch, "search", "S", "", "Filter PRs containing this case-insensitive substring in title, description body, or head branch")
 	cmd.PersistentFlags().StringVarP(&flagAuthor, "author", "a", "", "Filter PRs created by specific author username (e.g., 'octocat' or '@octocat')")
 	cmd.PersistentFlags().StringVarP(&flagReviewer, "reviewer", "r", "", "Filter PRs reviewed by specific user who submitted a review (e.g., 'mona' or '@mona')")
 	cmd.PersistentFlags().StringVar(&flagAssignee, "assignee", "", "Filter PRs assigned to specific user (e.g., 'octocat' or '@octocat')")
 	cmd.PersistentFlags().StringVar(&flagReviewRequested, "review-requested", "", "Filter PRs with a pending review request for specific user (e.g., 'octocat' or '@octocat')")
-	cmd.PersistentFlags().StringVarP(&flagState, "state", "s", "all", "Filter PRs by lifecycle state: 'all' (default), 'merged', 'open', or 'closed'")
-	cmd.PersistentFlags().StringVar(&flagDraft, "draft", "all", "Filter PRs by draft status: 'all' (default), 'true' (drafts only), or 'false' (ready for review only)")
-	cmd.PersistentFlags().StringVar(&flagReviewState, "review-state", "all", "Filter PRs by review verdict: 'all' (default), 'approved', 'changes_requested', 'commented', or 'none' (unreviewed)")
+	cmd.PersistentFlags().StringVarP(&flagState, "state", "s", "all", "Filter PRs by lifecycle state: 'all' (default), 'merged', 'open', or 'closed' (closed without merging)")
+	cmd.PersistentFlags().StringVar(&flagDraft, "draft", "all", "Filter PRs by draft status: 'all' (default), 'true' (aliases: 'yes', 'draft'), or 'false' (aliases: 'no', 'ready')")
+	cmd.PersistentFlags().StringVar(&flagReviewState, "review-state", "all", "Filter PRs having at least one review in state: 'all' (default), 'approved', 'changes_requested' ('changes-requested'), 'commented', or 'none' ('unreviewed'; no reviews after bot policy)")
 	cmd.PersistentFlags().StringVarP(&flagLabel, "label", "l", "", "Filter PRs matching comma-separated labels (AND matching, e.g., 'bug,frontend')")
 	cmd.PersistentFlags().StringVarP(&flagBase, "base", "b", "", "Filter PRs targeting a specific base branch (e.g., 'main', 'master', 'release/v1')")
-	cmd.PersistentFlags().StringVar(&flagHead, "head", "", "Filter PRs originating from a specific source/head branch or pattern (e.g., 'feature/auth')")
+	cmd.PersistentFlags().StringVar(&flagHead, "head", "", "Filter PRs whose head branch equals or contains this case-insensitive substring (e.g., 'feature/auth')")
 	cmd.PersistentFlags().StringVar(&flagMilestone, "milestone", "", "Filter PRs assigned to a specific milestone title (e.g., 'v2.0', 'Sprint 42')")
-	cmd.PersistentFlags().StringVar(&flagChecks, "checks", "all", "Filter PRs by latest CI/CD status: 'all' (default), 'success', 'failure', 'timed_out' ('timeout'), 'cancelled' ('canceled'), or 'pending'")
-	cmd.PersistentFlags().StringVar(&flagConflicts, "has-conflicts", "all", "Filter PRs by git merge conflict status: 'all' (default), 'true' (conflicts present), or 'false' (clean)")
+	cmd.PersistentFlags().StringVar(&flagChecks, "checks", "all", "Filter PRs by CI outcome: 'all' (default), 'success' ('passed'; >=1 run, none failed), 'failure' ('failed'; any failed run), 'timed_out' ('timeout'), 'cancelled' ('canceled'), or 'pending' (pending or no runs)")
+	cmd.PersistentFlags().StringVar(&flagConflicts, "has-conflicts", "all", "Filter PRs by git merge conflict status: 'all' (default), 'true' ('yes'; conflicts present), or 'false' ('no'; clean)")
 	cmd.PersistentFlags().IntVar(&flagMinLines, "min-lines", 0, "Filter PRs with total diff size (additions + deletions) greater than or equal to N lines")
 	cmd.PersistentFlags().IntVar(&flagMaxLines, "max-lines", 0, "Filter PRs with total diff size (additions + deletions) less than or equal to N lines")
 	cmd.PersistentFlags().IntVar(&flagMinFiles, "min-files", 0, "Filter PRs modifying greater than or equal to N files")
@@ -191,8 +191,8 @@ func attachOutputFlags(cmd *cobra.Command) {
 	cmd.PersistentFlags().BoolVar(&flagTSV, "tsv", false, "Shortcut to output results in tab-separated values (TSV)")
 	cmd.PersistentFlags().BoolVar(&flagMarkdown, "markdown", false, "Shortcut to output results as a formatted Markdown table")
 	cmd.PersistentFlags().BoolVar(&flagPercentiles, "percentiles", false, "Display extended statistical percentiles breakdown (p50, p75, p90, p95, p99) in table output")
-	cmd.PersistentFlags().BoolVar(&flagDetailed, "detailed", false, "Include detailed list of individual matching PR records in JSON, text, and Markdown outputs (CSV/TSV remain aggregate tables; use 'export --csv' for per-PR CSV)")
-	cmd.PersistentFlags().StringVarP(&flagGroupBy, "group-by", "g", "none", "Aggregation breakdown dimension: 'none', 'day', 'week', 'month', 'quarter', 'year', 'author', 'reviewer', 'label', 'base', or 'size'")
+	cmd.PersistentFlags().BoolVar(&flagDetailed, "detailed", false, "Append a detailed list of matching PR records in text and Markdown outputs (JSON includes 'prs' by default; CSV/TSV remain aggregate tables; use 'export --csv' for per-PR CSV)")
+	cmd.PersistentFlags().StringVarP(&flagGroupBy, "group-by", "g", "none", "Aggregation breakdown dimension: 'none' (default), 'day', 'week', 'month', 'quarter', 'year', 'author', 'reviewer', 'label' (first label), 'base' (alias 'branch'), or 'size' (unrecognized values fall back to 'month')")
 }
 
 // AddMetricFlags registers all time, filter, and output flags on the given command.
@@ -524,8 +524,8 @@ func FetchAndProcessPRs(opts metrics.FilterOptions) ([]metrics.ProcessedPR, erro
 		return nil, err
 	}
 	if fetchRes.ReachedMaxPRs {
-		fmt.Fprintf(os.Stderr, "Warning: fetch for %s hit the %d-PR cap; results for wide date ranges may be incomplete. Narrow --past/--since to target a smaller window.\n",
-			repoFullName, defaultMaxPRs)
+		fmt.Fprintf(os.Stderr, "Warning: fetch for %s hit the %d-PR cap (only the most recent %d PRs were fetched); results for older or wide date ranges may be incomplete. Narrow --past/--since to a more recent range.\n",
+			repoFullName, defaultMaxPRs, defaultMaxPRs)
 	}
 
 	nodes := fetchRes.Nodes
@@ -548,7 +548,7 @@ func FetchAndProcessPRs(opts metrics.FilterOptions) ([]metrics.ProcessedPR, erro
 	mergedMeta := cache.MergeMetadata(cacheMeta, incomingMeta, allPRs)
 	horizonExpanded := mergedMeta.FullHistory != cacheMeta.FullHistory || !mergedMeta.EarliestCreatedAt.Equal(cacheMeta.EarliestCreatedAt)
 
-	if cacheMgr != nil && (len(freshPRs) > 0 || (len(allPRs) > 0 && horizonExpanded)) {
+	if cacheMgr != nil && shouldSaveFetchToCache(fetchRes, len(cachedPRs), len(freshPRs), horizonExpanded) {
 		logCmdVerbose("Saving %d PR records to local cache (earliest: %s, full history: %v)...",
 			len(allPRs), mergedMeta.EarliestCreatedAt.Format("2006-01-02"), mergedMeta.FullHistory)
 		if saveErr := cacheMgr.SaveWithMetadata(repoFullName, allPRs, mergedMeta); saveErr != nil {
@@ -556,9 +556,20 @@ func FetchAndProcessPRs(opts metrics.FilterOptions) ([]metrics.ProcessedPR, erro
 		} else {
 			logCmdVerbose("Local cache saved successfully.")
 		}
+	} else if cacheMgr != nil && fetchRes.ReachedMaxPRs && len(cachedPRs) > 0 {
+		logCmdVerbose("Skipping cache write after truncated warm-cache fetch to avoid advancing last_fetched over an un-fetched gap.")
 	}
 
 	return allPRs, nil
+}
+
+// shouldSaveFetchToCache guards against overwriting a warm cache when a truncated fetch
+// could advance LastFetched past an un-fetched gap of PRs.
+func shouldSaveFetchToCache(fetchRes api.FetchResult, cachedCount, freshCount int, horizonExpanded bool) bool {
+	if fetchRes.ReachedMaxPRs && cachedCount > 0 {
+		return false
+	}
+	return freshCount > 0 || (cachedCount+freshCount > 0 && horizonExpanded)
 }
 
 // RunMetricCommand parses command-line flags from the given command, fetches/enriches PRs, computes aggregations
@@ -582,5 +593,6 @@ func RunMetricCommandWithOpts(domain, metric string, opts metrics.FilterOptions)
 	out := metrics.AggregateMetric(prs, domain, metric, opts)
 	return output.RenderOutputWithOptions(os.Stdout, out, opts.Format, output.RenderOptions{
 		Percentiles: opts.Percentiles,
+		Detailed:    opts.Detailed,
 	})
 }

@@ -258,7 +258,7 @@ func TestRenderOutputCSVDurationHours(t *testing.T) {
 				t.Fatalf("unexpected error: %v", err)
 			}
 			expectedRow := strings.Join([]string{
-				"Total", "5", "1.00", "2.00", "4.00", "5.00", "6.00", "1.50", "0.17", "6.94", "hours",
+				"Total", "5", "1.00", "2.00", "4.00", "5.00", "6.00", "1.50", "600.00", "25000.00", "seconds",
 			}, tc.sep)
 			if !strings.Contains(buf.String(), expectedRow) {
 				t.Errorf("expected %s output to contain row %q, got:\n%s", tc.format, expectedRow, buf.String())
@@ -308,7 +308,7 @@ func TestRenderOutputWithOptionsPercentilesAndDetailed(t *testing.T) {
 
 	t.Run("text with percentiles and detailed PRs", func(t *testing.T) {
 		var buf bytes.Buffer
-		if err := RenderOutputWithOptions(&buf, out, "text", RenderOptions{Percentiles: true}); err != nil {
+		if err := RenderOutputWithOptions(&buf, out, "text", RenderOptions{Percentiles: true, Detailed: true}); err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
 		res := buf.String()
@@ -319,20 +319,22 @@ func TestRenderOutputWithOptionsPercentilesAndDetailed(t *testing.T) {
 		}
 	})
 
-	t.Run("text without percentiles omits p95 and p99", func(t *testing.T) {
+	t.Run("text without percentiles or detailed omits p95, p99, and Matching PRs", func(t *testing.T) {
 		var buf bytes.Buffer
-		if err := RenderOutputWithOptions(&buf, out, "text", RenderOptions{Percentiles: false}); err != nil {
+		if err := RenderOutputWithOptions(&buf, out, "text", RenderOptions{}); err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
 		res := buf.String()
-		if strings.Contains(res, "p95") || strings.Contains(res, "p99") {
-			t.Errorf("expected default text output to omit p95/p99, got:\n%s", res)
+		for _, unwanted := range []string{"p95", "p99", "Matching PRs"} {
+			if strings.Contains(res, unwanted) {
+				t.Errorf("expected default text output to omit %q, got:\n%s", unwanted, res)
+			}
 		}
 	})
 
 	t.Run("markdown with percentiles and escaped detailed PR table", func(t *testing.T) {
 		var buf bytes.Buffer
-		if err := RenderOutputWithOptions(&buf, out, "markdown", RenderOptions{Percentiles: true}); err != nil {
+		if err := RenderOutputWithOptions(&buf, out, "markdown", RenderOptions{Percentiles: true, Detailed: true}); err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
 		res := buf.String()
@@ -348,23 +350,13 @@ func TestRenderOutputWithOptionsPercentilesAndDetailed(t *testing.T) {
 		}
 	})
 
-	t.Run("json omits prs when DetailedPRs is nil and includes prs when populated", func(t *testing.T) {
-		var bufDetailed bytes.Buffer
-		if err := RenderOutput(&bufDetailed, out, "json"); err != nil {
+	t.Run("markdown without detailed omits Matching PRs even when DetailedPRs is populated", func(t *testing.T) {
+		var buf bytes.Buffer
+		if err := RenderOutputWithOptions(&buf, out, "markdown", RenderOptions{}); err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
-		if !strings.Contains(bufDetailed.String(), `"prs": [`) {
-			t.Errorf("expected detailed JSON to include prs array, got:\n%s", bufDetailed.String())
-		}
-
-		compact := out
-		compact.DetailedPRs = nil
-		var bufCompact bytes.Buffer
-		if err := RenderOutput(&bufCompact, compact, "json"); err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
-		if strings.Contains(bufCompact.String(), `"prs"`) {
-			t.Errorf("expected compact JSON to omit prs key, got:\n%s", bufCompact.String())
+		if strings.Contains(buf.String(), "Matching PRs") {
+			t.Errorf("expected default markdown output to omit Matching PRs, got:\n%s", buf.String())
 		}
 	})
 }

@@ -8,12 +8,12 @@ var timeCmd = &cobra.Command{
 	Use:   "time [subcommand]",
 	Short: "Lifecycle, latency, and duration metrics",
 	Long: `Commands to analyze pull request timing and latency metrics across each lifecycle stage:
-  • merge  - Total cycle time from PR creation to merge
-  • review - Time to First Review (TTFR) and reviewer response turnaround
-  • draft  - Duration PRs spend in draft mode before marked ready for review
+  • merge  - Total cycle time from PR creation to merge (merged PRs only)
+  • review - Time to First Review (TTFR) from ready-for-review to first non-self review
+  • draft  - Cumulative time PRs spend in draft mode before ready for review
   • pickup - Latency from ready-for-review to first review (currently equivalent to review/TTFR)
-  • idle   - Inactivity duration during PR lifecycle (currently unimplemented; reports 0s)
-  • ci     - CI/CD pipeline execution turnaround, queue latency, and bottleneck checks`,
+  • idle   - Inactivity duration during PR lifecycle (currently unimplemented; yields no samples)
+  • ci     - CI/CD pipeline wall-clock duration on each PR's latest commit and bottleneck checks`,
 	Example: `  # Analyze merge cycle time over the past 90 days grouped by month
   gh pr-pro time merge --past 90d --group-by month
 
@@ -31,8 +31,9 @@ var timeMergeCmd = &cobra.Command{
 	Use:   "merge",
 	Short: "Analyze time from PR creation to merge (Cycle Time)",
 	Long: `Measures total cycle time from when a PR is created until it is merged into the base branch
-(CreatedAt to MergedAt; use "time draft" to analyze draft duration separately). Calculates
-median (p50), p75, p90, and mean durations.`,
+(CreatedAt to MergedAt; use "time draft" to analyze draft duration separately). Only merged PRs
+contribute timing samples (summary Count reflects all filtered PRs; add --state merged to filter).
+Calculates median (p50), p75, p90, mean, and (with --percentiles) p95/p99 durations.`,
 	Example: `  # Monthly merge cycle time trends for the last 6 months
   gh pr-pro time merge --past 6m --group-by month
 
@@ -45,13 +46,15 @@ median (p50), p75, p90, and mean durations.`,
 
 var timeReviewCmd = &cobra.Command{
 	Use:   "review",
-	Short: "Analyze Time to First Review (TTFR) and reviewer response turnaround",
-	Long: `Measures Time to First Review (TTFR) from when a PR is ready for review until the first
-review submission, as well as individual reviewer response turnaround latencies.`,
-	Example: `  # TTFR grouped by reviewer over the last 30 days
+	Short: "Analyze Time to First Review (TTFR) from ready-for-review to first review",
+	Long: `Measures per-PR Time to First Review (TTFR) from ReadyForReviewAt until the first non-self
+review submission (human reviews only by default; see --bots, --bot-users, --bot-pattern).
+With --group-by reviewer, each PR's TTFR is counted in every participating reviewer's group.
+Individual per-reviewer response times are included in JSON records only.`,
+	Example: `  # PR TTFR grouped by each participating reviewer over the last 30 days
   gh pr-pro time review --past 30d --group-by reviewer
 
-  # Detailed individual review turnaround in JSON format
+  # Detailed PR review records in JSON format
   gh pr-pro time review --past 14d --detailed --json`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		return RunMetricCommand(cmd, "time", "review")
@@ -60,9 +63,10 @@ review submission, as well as individual reviewer response turnaround latencies.
 
 var timeDraftCmd = &cobra.Command{
 	Use:   "draft",
-	Short: "Analyze duration PRs spend in draft mode before ready for review",
-	Long: `Measures how long pull requests remain in draft status before being marked as ready for review.
-Helps identify whether PRs are being developed in draft mode for long periods before peer review.`,
+	Short: "Analyze cumulative time PRs spend in draft mode",
+	Long: `Measures total time PRs spent in draft status, summed across all draft periods (still-draft
+PRs are measured up to close time or now). Only PRs that were ever in draft contribute timing
+samples (summary Count reflects all filtered PRs).`,
 	Example: `  # Draft duration grouped by PR size category (S/M/L/XL)
   gh pr-pro time draft --past 90d --group-by size`,
 	RunE: func(cmd *cobra.Command, args []string) error {
@@ -85,10 +89,10 @@ because GitHub review-request timeline events are not yet fetched.`,
 
 var timeIdleCmd = &cobra.Command{
 	Use:   "idle",
-	Short: "Analyze PR inactivity duration (currently unimplemented; reports 0s)",
+	Short: "Analyze PR inactivity duration (currently unimplemented; yields no samples)",
 	Long: `Placeholder for measuring PR inactivity durations (waiting on author vs. peer review).
-Currently unimplemented on fetched PRs (always reports 0s) because full commit and comment
-activity timeline events are not yet fetched from GitHub.`,
+Currently unimplemented on fetched PRs (yields no timing samples, showing 0s) because full
+commit and comment activity timeline events are not yet fetched from GitHub.`,
 	Example: `  # Inactivity duration for open PRs
   gh pr-pro time idle --state open`,
 	RunE: func(cmd *cobra.Command, args []string) error {
@@ -98,17 +102,18 @@ activity timeline events are not yet fetched from GitHub.`,
 
 var timeCICmd = &cobra.Command{
 	Use:   "ci",
-	Short: "Analyze CI/CD pipeline execution duration, queue latency, and bottlenecks",
-	Long: `Measures automated CI/CD pipeline turnaround times, runner queue dispatch delays,
-and total compute runtime across PRs. Calculates median (p50), p75, p90, and mean wall-clock execution durations
-and identifies critical path bottleneck checks.`,
+	Short: "Analyze CI/CD pipeline wall-clock duration and critical path bottlenecks",
+	Long: `Measures automated CI/CD pipeline wall-clock duration (earliest check start to latest check
+completion) over CheckRuns on each PR's latest commit (StatusContexts excluded). JSON extra_metrics
+also expose avg_queue_seconds (latest commit time to first check start), total_compute_seconds
+(sum of check durations across all PRs), and top_bottlenecks (count of PRs where each check was slowest).`,
 	Example: `  # Analyze CI pipeline turnaround duration over the past 60 days
   gh pr-pro time ci --past 60d
 
   # Pipeline duration grouped by PR size category
   gh pr-pro time ci --past 90d --group-by size
 
-  # Inspect queue delay and pipeline timings for merged PRs
+  # Pipeline duration percentiles for merged PRs (add --json for queue/compute extras)
   gh pr-pro time ci --state merged --percentiles`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		return RunMetricCommand(cmd, "time", "ci")

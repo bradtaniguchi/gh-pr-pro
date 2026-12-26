@@ -16,6 +16,8 @@ import (
 type RenderOptions struct {
 	// Percentiles includes p95 and p99 columns/values in text and Markdown outputs.
 	Percentiles bool
+	// Detailed appends a matching-PRs table in text and Markdown outputs when DetailedPRs is populated.
+	Detailed bool
 }
 
 // RenderOutput formats and writes the provided MetricOutput to the given io.Writer using default RenderOptions.
@@ -68,8 +70,7 @@ func renderCSV(w io.Writer, out metrics.MetricOutput, delimiter rune) error {
 	}
 
 	writeRow := func(s metrics.GroupSummary) error {
-		p50Val, p75Val, p90Val, p95Val, p99Val, meanVal, minVal, maxVal := s.P50, s.P75, s.P90, s.P95, s.P99, s.Mean, s.Min, s.Max
-		unitVal := s.Unit
+		p50Val, p75Val, p90Val, p95Val, p99Val, meanVal := s.P50, s.P75, s.P90, s.P95, s.P99, s.Mean
 		if s.Unit == "seconds" {
 			p50Val = metrics.FormatDurationDecimalHours(s.P50)
 			p75Val = metrics.FormatDurationDecimalHours(s.P75)
@@ -77,9 +78,6 @@ func renderCSV(w io.Writer, out metrics.MetricOutput, delimiter rune) error {
 			p95Val = metrics.FormatDurationDecimalHours(s.P95)
 			p99Val = metrics.FormatDurationDecimalHours(s.P99)
 			meanVal = metrics.FormatDurationDecimalHours(s.Mean)
-			minVal = metrics.FormatDurationDecimalHours(s.Min)
-			maxVal = metrics.FormatDurationDecimalHours(s.Max)
-			unitVal = "hours"
 		}
 		row := []string{
 			s.GroupKey,
@@ -90,9 +88,9 @@ func renderCSV(w io.Writer, out metrics.MetricOutput, delimiter rune) error {
 			fmt.Sprintf("%.2f", p95Val),
 			fmt.Sprintf("%.2f", p99Val),
 			fmt.Sprintf("%.2f", meanVal),
-			fmt.Sprintf("%.2f", minVal),
-			fmt.Sprintf("%.2f", maxVal),
-			unitVal,
+			fmt.Sprintf("%.2f", s.Min),
+			fmt.Sprintf("%.2f", s.Max),
+			s.Unit,
 		}
 		return writer.Write(row)
 	}
@@ -163,7 +161,7 @@ func renderMarkdown(w io.Writer, out metrics.MetricOutput, opts RenderOptions) e
 		writeGroupRow("Total", out.Summary)
 	}
 
-	if len(out.DetailedPRs) > 0 {
+	if opts.Detailed && len(out.DetailedPRs) > 0 {
 		fmt.Fprintf(w, "\n#### Matching PRs (%d)\n\n", len(out.DetailedPRs))
 		fmt.Fprintf(w, "| # | State | Author | Created | Title |\n")
 		fmt.Fprintf(w, "|---|---|---|---|---|\n")
@@ -289,7 +287,7 @@ func renderTextTable(w io.Writer, out metrics.MetricOutput, opts RenderOptions) 
 		}
 	}
 
-	if len(out.DetailedPRs) > 0 {
+	if opts.Detailed && len(out.DetailedPRs) > 0 {
 		fmt.Fprintf(w, "\nMatching PRs (%d):\n", len(out.DetailedPRs))
 		fmt.Fprintf(w, "%-8s %-8s %-16s %-12s %s\n", "#", "State", "Author", "Created", "Title")
 		fmt.Fprintln(w, strings.Repeat("─", ruleWidth))

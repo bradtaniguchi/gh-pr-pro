@@ -534,4 +534,32 @@ func TestFetchPRsWithOptions_CacheHorizonBackfill(t *testing.T) {
 			t.Errorf("expected ReachedSince=true")
 		}
 	})
+
+	t.Run("exact MaxPRs in-window PRs followed by out-of-window next PR on same page sets ReachedSince", func(t *testing.T) {
+		singlePage := [][]GraphQLPRNode{
+			{
+				{Number: 1, CreatedAt: now.AddDate(0, 0, -40), UpdatedAt: now.AddDate(0, 0, -40)},
+				{Number: 2, CreatedAt: now.AddDate(-1, -2, 0), UpdatedAt: now.AddDate(-1, -2, 0)},
+			},
+		}
+		c := makeClient(singlePage)
+		res, err := c.FetchPRsWithOptions("o", "r", FetchOptions{
+			Since:         query1y,
+			LastUpdated:   lastSync,
+			CacheEarliest: cache30d,
+			MaxPRs:        1,
+		})
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if res.ReachedMaxPRs {
+			t.Errorf("expected ReachedMaxPRs=false when next PR on page crosses Since")
+		}
+		if !res.ReachedSince {
+			t.Errorf("expected ReachedSince=true")
+		}
+		if len(res.Nodes) != 1 {
+			t.Errorf("expected 1 PR, got %d", len(res.Nodes))
+		}
+	})
 }

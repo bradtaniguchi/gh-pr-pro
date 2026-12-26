@@ -11,9 +11,10 @@ import (
 var exportCmd = &cobra.Command{
 	Use:   "export",
 	Short: "Stream raw, unaggregated PR records for data pipelines",
-	Long: `Exports flattened, unaggregated per-PR records with all calculated timestamps, review latencies,
-CI status check runs, reviewers, labels, and commit metrics. Designed strictly for streaming into
-data pipelines and analytical engines (DuckDB, Pandas, Snowflake, PostgreSQL).
+	Long: `Exports unaggregated per-PR records with calculated timestamps, review latencies, CI status,
+labels, and commit metrics (JSON includes full ProcessedPR records with reviewers and CI details;
+CSV outputs a 25-column flattened subset with review counts, CI failure flags, and ';'-joined labels).
+Designed strictly for streaming into data pipelines and analytical engines (DuckDB, Pandas, Snowflake, PostgreSQL).
 
 ` + "AUTOMATION & AGENT GUIDANCE:\n" +
 		"  • Default Window: Defaults to `--past 30d`. For broader historical exports, explicitly specify\n" +

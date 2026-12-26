@@ -430,8 +430,17 @@ func (c *Client) FetchPRsWithOptions(owner, name string, opts FetchOptions) (Fet
 				break
 			}
 			if opts.MaxPRs > 0 && len(result.Nodes) >= opts.MaxPRs {
-				hasMore := i < len(prs)-1 || response.Repository.PullRequests.PageInfo.HasNextPage
-				if hasMore {
+				if i < len(prs)-1 {
+					next := prs[i+1]
+					switch {
+					case canUseDeltaCutoff && next.UpdatedAt.Before(opts.LastUpdated):
+						// Next PR already crosses the delta cutoff; no un-fetched gap.
+					case !opts.Since.IsZero() && next.CreatedAt.Before(opts.Since):
+						result.ReachedSince = true
+					default:
+						result.ReachedMaxPRs = true
+					}
+				} else if response.Repository.PullRequests.PageInfo.HasNextPage {
 					result.ReachedMaxPRs = true
 				} else {
 					result.ReachedEndOfRepo = true

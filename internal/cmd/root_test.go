@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/brad/gh-pr-pro/internal/api"
 	"github.com/brad/gh-pr-pro/internal/metrics"
 	"github.com/brad/gh-pr-pro/internal/testutil"
 	"github.com/brad/gh-pr-pro/internal/ui"
@@ -975,5 +976,62 @@ func TestExportCmdAgentGuidance(t *testing.T) {
 		if !strings.Contains(exportCmd.Long, phrase) {
 			t.Errorf("exportCmd.Long missing expected guidance phrase: %q", phrase)
 		}
+	}
+}
+
+func TestShouldSaveFetchToCache(t *testing.T) {
+	tests := []struct {
+		name            string
+		fetchRes        api.FetchResult
+		cachedCount     int
+		freshCount      int
+		horizonExpanded bool
+		want            bool
+	}{
+		{
+			name:        "truncated warm cache skips save to prevent LastFetched gap poisoning",
+			fetchRes:    api.FetchResult{ReachedMaxPRs: true},
+			cachedCount: 100,
+			freshCount:  2000,
+			want:        false,
+		},
+		{
+			name:        "truncated cold cache still saves fetched PRs",
+			fetchRes:    api.FetchResult{ReachedMaxPRs: true},
+			cachedCount: 0,
+			freshCount:  2000,
+			want:        true,
+		},
+		{
+			name:        "normal warm delta sync saves new PRs",
+			fetchRes:    api.FetchResult{ReachedMaxPRs: false},
+			cachedCount: 100,
+			freshCount:  5,
+			want:        true,
+		},
+		{
+			name:            "horizon expansion with existing cache saves metadata",
+			fetchRes:        api.FetchResult{ReachedSince: true},
+			cachedCount:     100,
+			freshCount:      0,
+			horizonExpanded: true,
+			want:            true,
+		},
+		{
+			name:        "no fresh PRs and no horizon change skips save",
+			fetchRes:    api.FetchResult{},
+			cachedCount: 100,
+			freshCount:  0,
+			want:        false,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got := shouldSaveFetchToCache(tc.fetchRes, tc.cachedCount, tc.freshCount, tc.horizonExpanded)
+			if got != tc.want {
+				t.Errorf("shouldSaveFetchToCache() = %v, want %v", got, tc.want)
+			}
+		})
 	}
 }

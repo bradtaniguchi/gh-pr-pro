@@ -37,7 +37,7 @@ number,title,author,state,is_draft,created_at,ready_for_review_at,first_reviewed
 ### 3. Duration Unit Conversion Invariant
 - In **JSON** output: raw float values are preserved in their base unit (e.g. seconds for lifecycle metrics, line count for size).
 - In **Text and Markdown** outputs: if `unit == "seconds"`, duration values are formatted as compact human-readable durations via `FormatDurationHours` (e.g. `14.2h`, `2.1d`).
-- In **CSV and TSV** outputs: if `unit == "seconds"`, all duration columns (`p50`..`p99`, `mean`, `min`, `max`) are converted to decimal hours formatted to 2 decimal places (`%.2f`) and the `unit` column is emitted as `"hours"`.
+- In **CSV and TSV** outputs: if `unit == "seconds"`, `p50`..`p99` and `mean` are converted to decimal hours (`%.2f`), while `min`/`max` remain raw seconds and `unit` remains `"seconds"`.
 
 ### 4. JSON Serialization Invariant
 The root structure of `MetricOutput` in JSON format MUST contain:
@@ -46,7 +46,7 @@ The root structure of `MetricOutput` in JSON format MUST contain:
 - `time_window` (object with `since`, `until`, `past`)
 - `summary` (object with `group_key`, `count`, `p50`, `p75`, `p90`, `p95`, `p99`, `mean`, `min`, `max`, `unit`)
 - `groups` (array of `GroupSummary` objects, present or empty)
-- `prs` (array of `ProcessedPR` objects, omitted unless `--detailed` is passed)
+- `prs` (array of `ProcessedPR` objects, present whenever matching PRs exist)
 
 ---
 
