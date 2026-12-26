@@ -486,8 +486,52 @@ func TestFetchPRsWithOptions_CacheHorizonBackfill(t *testing.T) {
 		if res.ReachedEndOfRepo || res.ReachedSince {
 			t.Errorf("expected ReachedEndOfRepo=false and ReachedSince=false when capped by MaxPRs, got %+v", res)
 		}
+		if !res.ReachedMaxPRs {
+			t.Errorf("expected ReachedMaxPRs=true when capped with remaining PRs")
+		}
 		if len(res.Nodes) != 3 {
 			t.Errorf("expected 3 PRs due to MaxPRs=3, got %d", len(res.Nodes))
+		}
+	})
+
+	t.Run("exact MaxPRs match on final page does not set ReachedMaxPRs", func(t *testing.T) {
+		c := makeClient(pages)
+		res, err := c.FetchPRsWithOptions("o", "r", FetchOptions{
+			Since:         time.Time{},
+			LastUpdated:   lastSync,
+			CacheEarliest: cache30d,
+			MaxPRs:        5,
+		})
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if res.ReachedMaxPRs {
+			t.Errorf("expected ReachedMaxPRs=false when exact MaxPRs matches final PR of repo")
+		}
+		if !res.ReachedEndOfRepo {
+			t.Errorf("expected ReachedEndOfRepo=true when all repo PRs were fetched")
+		}
+		if len(res.Nodes) != 5 {
+			t.Errorf("expected 5 PRs, got %d", len(res.Nodes))
+		}
+	})
+
+	t.Run("exact MaxPRs match on Since boundary sets ReachedSince instead of ReachedMaxPRs", func(t *testing.T) {
+		c := makeClient(pages)
+		res, err := c.FetchPRsWithOptions("o", "r", FetchOptions{
+			Since:         query1y,
+			LastUpdated:   lastSync,
+			CacheEarliest: cache30d,
+			MaxPRs:        5,
+		})
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if res.ReachedMaxPRs {
+			t.Errorf("expected ReachedMaxPRs=false when Since boundary is reached on the MaxPRs-th PR")
+		}
+		if !res.ReachedSince {
+			t.Errorf("expected ReachedSince=true")
 		}
 	})
 }

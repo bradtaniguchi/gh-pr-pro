@@ -178,6 +178,11 @@ func verifyMetricCSV() error {
 		return fmt.Errorf("header mismatch:\n  expected: %v\n  got:      %v", expectedHeader, records[0])
 	}
 
+	expectedRow := []string{"2025-01", "10", "1.00", "2.00", "4.00", "5.00", "6.00", "1.50", "0.17", "6.94", "hours"}
+	if !reflect.DeepEqual(records[1], expectedRow) {
+		return fmt.Errorf("row 1 mismatch:\n  expected: %v\n  got:      %v", expectedRow, records[1])
+	}
+
 	return nil
 }
 
@@ -201,6 +206,11 @@ func verifyMetricTSV() error {
 	expectedHeader := []string{"group_key", "count", "p50", "p75", "p90", "p95", "p99", "mean", "min", "max", "unit"}
 	if !reflect.DeepEqual(records[0], expectedHeader) {
 		return fmt.Errorf("header mismatch:\n  expected: %v\n  got:      %v", expectedHeader, records[0])
+	}
+
+	expectedRow := []string{"2025-01", "10", "1.00", "2.00", "4.00", "5.00", "6.00", "1.50", "0.17", "6.94", "hours"}
+	if !reflect.DeepEqual(records[1], expectedRow) {
+		return fmt.Errorf("row 1 mismatch:\n  expected: %v\n  got:      %v", expectedRow, records[1])
 	}
 
 	return nil

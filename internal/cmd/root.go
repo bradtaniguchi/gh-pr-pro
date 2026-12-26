@@ -19,6 +19,8 @@ import (
 	"github.com/spf13/cobra"
 )
 
+const defaultMaxPRs = 2000
+
 var (
 	flagRepo            string
 	flagPast            string
@@ -359,16 +361,27 @@ func ParseFilterOptions(cmd *cobra.Command) (metrics.FilterOptions, error) {
 		opts.HasUntil = true
 	}
 
-	// If no explicit since was given, parse --past
+	// If no explicit since was given, parse --past (anchored to --until if set, otherwise now)
 	if !opts.HasSince && opts.Past != "" {
-		sinceTime, err := parsePastDuration(now, opts.Past)
+		anchor := now
+		if opts.HasUntil {
+			anchor = opts.Until
+		}
+		sinceTime, err := parsePastDuration(anchor, opts.Past)
 		if err != nil {
 			return opts, err
 		}
 		opts.Since = sinceTime
 		opts.HasSince = true
-		opts.Until = now
-		opts.HasUntil = true
+		if !opts.HasUntil {
+			opts.Until = now
+			opts.HasUntil = true
+		}
+	}
+
+	if opts.HasSince && opts.HasUntil && opts.Since.After(opts.Until) {
+		return opts, fmt.Errorf("--since (%s) cannot be after --until (%s)",
+			opts.Since.Format("2006-01-02"), opts.Until.Format("2006-01-02"))
 	}
 
 	return opts, nil
@@ -377,15 +390,24 @@ func ParseFilterOptions(cmd *cobra.Command) (metrics.FilterOptions, error) {
 // parsePastDuration converts a relative duration string like "30d", "6w", "3m", "1y" into a past time.Time.
 func parsePastDuration(now time.Time, past string) (time.Time, error) {
 	past = strings.TrimSpace(strings.ToLower(past))
-	if len(past) < 2 {
+	if past == "" {
 		return now.AddDate(0, -1, 0), nil // default 30d
+	}
+	if len(past) < 2 {
+		return now, fmt.Errorf("invalid --past duration %q (use <number><d|w|m|y>, e.g., '30d', '2w', '6m', '1y')", past)
 	}
 
 	unit := past[len(past)-1]
 	numStr := past[:len(past)-1]
+	if strings.HasPrefix(numStr, "+") {
+		return now, fmt.Errorf("invalid --past duration %q: positive sign is not allowed", past)
+	}
 	num, err := strconv.Atoi(numStr)
 	if err != nil {
 		return now, fmt.Errorf("invalid --past duration '%s': %w", past, err)
+	}
+	if num <= 0 {
+		return now, fmt.Errorf("invalid --past duration %q: duration must be positive", past)
 	}
 
 	switch unit {
@@ -488,7 +510,7 @@ func FetchAndProcessPRs(opts metrics.FilterOptions) ([]metrics.ProcessedPR, erro
 		LastUpdated:      cacheMeta.LastFetched,
 		CacheEarliest:    cacheMeta.EarliestCreatedAt,
 		CacheFullHistory: cacheMeta.FullHistory,
-		MaxPRs:           2000,
+		MaxPRs:           defaultMaxPRs,
 	})
 	if sp != nil {
 		sp.Stop()
@@ -500,6 +522,10 @@ func FetchAndProcessPRs(opts metrics.FilterOptions) ([]metrics.ProcessedPR, erro
 			return cachedPRs, nil
 		}
 		return nil, err
+	}
+	if fetchRes.ReachedMaxPRs {
+		fmt.Fprintf(os.Stderr, "Warning: fetch for %s hit the %d-PR cap; results for wide date ranges may be incomplete. Narrow --past/--since to target a smaller window.\n",
+			repoFullName, defaultMaxPRs)
 	}
 
 	nodes := fetchRes.Nodes
@@ -554,5 +580,7 @@ func RunMetricCommandWithOpts(domain, metric string, opts metrics.FilterOptions)
 	}
 
 	out := metrics.AggregateMetric(prs, domain, metric, opts)
-	return output.RenderOutput(os.Stdout, out, opts.Format)
+	return output.RenderOutputWithOptions(os.Stdout, out, opts.Format, output.RenderOptions{
+		Percentiles: opts.Percentiles,
+	})
 }

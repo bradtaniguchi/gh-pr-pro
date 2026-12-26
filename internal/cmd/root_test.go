@@ -53,6 +53,47 @@ func TestParsePastDuration(t *testing.T) {
 			hasErr:   false,
 		},
 		{
+			name:     "whitespace-only duration defaults to 1 month",
+			input:    "   ",
+			expected: refTime.AddDate(0, -1, 0),
+			hasErr:   false,
+		},
+		{
+			name:   "single character invalid input",
+			input:  "x",
+			hasErr: true,
+		},
+		{
+			name:   "single unit character without number",
+			input:  "d",
+			hasErr: true,
+		},
+		{
+			name:   "single digit without unit",
+			input:  "5",
+			hasErr: true,
+		},
+		{
+			name:   "zero duration rejected",
+			input:  "0d",
+			hasErr: true,
+		},
+		{
+			name:   "negative duration rejected",
+			input:  "-5d",
+			hasErr: true,
+		},
+		{
+			name:   "leading plus sign rejected",
+			input:  "+5d",
+			hasErr: true,
+		},
+		{
+			name:   "all keyword rejected",
+			input:  "all",
+			hasErr: true,
+		},
+		{
 			name:   "invalid duration string",
 			input:  "invalid",
 			hasErr: true,
@@ -224,6 +265,101 @@ func TestParseFilterOptions(t *testing.T) {
 			validateOpts: func(t *testing.T, opts metricsFilterOptionsHelper, err error) {
 				if err == nil {
 					t.Errorf("expected error for invalid date format in until, got nil")
+				}
+			},
+		},
+		{
+			name: "since only does not fail range check",
+			args: []string{
+				"--since", "2025-01-01",
+			},
+			validateOpts: func(t *testing.T, opts metricsFilterOptionsHelper, err error) {
+				if err != nil {
+					t.Fatalf("unexpected error for --since only: %v", err)
+				}
+				if !opts.HasSince || opts.HasUntil {
+					t.Errorf("expected HasSince=true HasUntil=false, got HasSince=%v HasUntil=%v", opts.HasSince, opts.HasUntil)
+				}
+				if opts.Since.Format("2006-01-02") != "2025-01-01" {
+					t.Errorf("expected Since=2025-01-01, got %s", opts.Since.Format("2006-01-02"))
+				}
+			},
+		},
+		{
+			name: "until without since preserves until and anchors default 30d past to until",
+			args: []string{
+				"--until", "2025-06-30",
+			},
+			validateOpts: func(t *testing.T, opts metricsFilterOptionsHelper, err error) {
+				if err != nil {
+					t.Fatalf("unexpected error for --until only: %v", err)
+				}
+				if !opts.HasSince || !opts.HasUntil {
+					t.Fatalf("expected HasSince=true and HasUntil=true")
+				}
+				if opts.Until.Format("2006-01-02") != "2025-06-30" {
+					t.Errorf("expected Until=2025-06-30, got %s", opts.Until.Format("2006-01-02"))
+				}
+				if !opts.Since.Before(opts.Until) {
+					t.Errorf("expected Since (%v) < Until (%v)", opts.Since, opts.Until)
+				}
+				expectedSince := opts.Until.AddDate(0, 0, -30)
+				if !opts.Since.Equal(expectedSince) {
+					t.Errorf("expected Since=%v, got %v", expectedSince, opts.Since)
+				}
+			},
+		},
+		{
+			name: "until with explicit past anchors past to until",
+			args: []string{
+				"--until", "2025-06-30",
+				"--past", "90d",
+			},
+			validateOpts: func(t *testing.T, opts metricsFilterOptionsHelper, err error) {
+				if err != nil {
+					t.Fatalf("unexpected error for --until + --past: %v", err)
+				}
+				if opts.Until.Format("2006-01-02") != "2025-06-30" {
+					t.Errorf("expected Until=2025-06-30, got %s", opts.Until.Format("2006-01-02"))
+				}
+				expectedSince := opts.Until.AddDate(0, 0, -90)
+				if !opts.Since.Equal(expectedSince) {
+					t.Errorf("expected Since=%v, got %v", expectedSince, opts.Since)
+				}
+			},
+		},
+		{
+			name: "same-day since and until is valid",
+			args: []string{
+				"--since", "2025-06-30",
+				"--until", "2025-06-30",
+			},
+			validateOpts: func(t *testing.T, opts metricsFilterOptionsHelper, err error) {
+				if err != nil {
+					t.Fatalf("unexpected error for same-day --since == --until: %v", err)
+				}
+			},
+		},
+		{
+			name: "since after until returns error",
+			args: []string{
+				"--since", "2025-07-01",
+				"--until", "2025-06-30",
+			},
+			validateOpts: func(t *testing.T, opts metricsFilterOptionsHelper, err error) {
+				if err == nil {
+					t.Errorf("expected error when --since is after --until, got nil")
+				}
+			},
+		},
+		{
+			name: "invalid single-char past returns error",
+			args: []string{
+				"--past", "x",
+			},
+			validateOpts: func(t *testing.T, opts metricsFilterOptionsHelper, err error) {
+				if err == nil {
+					t.Errorf("expected error for --past x, got nil")
 				}
 			},
 		},

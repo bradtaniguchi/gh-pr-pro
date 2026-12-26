@@ -286,6 +286,8 @@ type FetchResult struct {
 	ReachedEndOfRepo bool
 	ReachedSince     bool
 	Backfilled       bool
+	// ReachedMaxPRs is true when pagination stopped due to MaxPRs while additional PRs remained.
+	ReachedMaxPRs bool
 }
 
 // FetchPRs queries pull requests for a given repository owner and name.
@@ -410,13 +412,8 @@ func (c *Client) FetchPRsWithOptions(owner, name string, opts FetchOptions) (Fet
 
 		shouldStop := false
 		var stopReason string
-		for _, node := range prs {
+		for i, node := range prs {
 			result.Nodes = append(result.Nodes, node)
-			if opts.MaxPRs > 0 && len(result.Nodes) >= opts.MaxPRs {
-				shouldStop = true
-				stopReason = fmt.Sprintf("reached maximum PR threshold of %d", opts.MaxPRs)
-				break
-			}
 			// Delta cutoff: only stop when cache already covers the requested historical horizon
 			if canUseDeltaCutoff && node.UpdatedAt.Before(opts.LastUpdated) {
 				shouldStop = true
@@ -430,6 +427,17 @@ func (c *Client) FetchPRsWithOptions(owner, name string, opts FetchOptions) (Fet
 				result.ReachedSince = true
 				stopReason = fmt.Sprintf("PR #%d created at %s is older than since boundary %s",
 					node.Number, node.CreatedAt.Format("2006-01-02 15:04:05"), opts.Since.Format("2006-01-02 15:04:05"))
+				break
+			}
+			if opts.MaxPRs > 0 && len(result.Nodes) >= opts.MaxPRs {
+				hasMore := i < len(prs)-1 || response.Repository.PullRequests.PageInfo.HasNextPage
+				if hasMore {
+					result.ReachedMaxPRs = true
+				} else {
+					result.ReachedEndOfRepo = true
+				}
+				shouldStop = true
+				stopReason = fmt.Sprintf("reached maximum PR threshold of %d", opts.MaxPRs)
 				break
 			}
 		}

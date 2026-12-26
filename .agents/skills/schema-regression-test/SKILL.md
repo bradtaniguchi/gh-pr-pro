@@ -36,7 +36,8 @@ number,title,author,state,is_draft,created_at,ready_for_review_at,first_reviewed
 
 ### 3. Duration Unit Conversion Invariant
 - In **JSON** output: raw float values are preserved in their base unit (e.g. seconds for lifecycle metrics, line count for size).
-- In **Text, Markdown, CSV, and TSV** outputs: if `unit == "seconds"`, duration values (`p50`..`p99`, `mean`) are automatically formatted as decimal hours formatted to 2 decimal places (`%.2f`).
+- In **Text and Markdown** outputs: if `unit == "seconds"`, duration values are formatted as compact human-readable durations via `FormatDurationHours` (e.g. `14.2h`, `2.1d`).
+- In **CSV and TSV** outputs: if `unit == "seconds"`, all duration columns (`p50`..`p99`, `mean`, `min`, `max`) are converted to decimal hours formatted to 2 decimal places (`%.2f`) and the `unit` column is emitted as `"hours"`.
 
 ### 4. JSON Serialization Invariant
 The root structure of `MetricOutput` in JSON format MUST contain:

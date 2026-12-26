@@ -22,7 +22,9 @@ func AggregateMetric(prs []ProcessedPR, domain, metric string, opts FilterOption
 			Until: opts.Until,
 			Past:  opts.Past,
 		},
-		DetailedPRs: filtered,
+	}
+	if opts.Detailed {
+		output.DetailedPRs = filtered
 	}
 
 	if opts.GroupBy == "" || opts.GroupBy == "none" {

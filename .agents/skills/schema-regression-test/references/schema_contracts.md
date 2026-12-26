@@ -24,9 +24,9 @@ When running any metric command with `--csv` (e.g. `gh pr-pro time merge --csv`)
   8. `mean`: float formatted to 2 decimals (`%.2f`)
   9. `min`: float formatted to 2 decimals (`%.2f`)
   10. `max`: float formatted to 2 decimals (`%.2f`)
-  11. `unit`: string (e.g., `"seconds"`, `"count"`, `"percent"`, `"lines"`)
+  11. `unit`: string (e.g., `"hours"`, `"count"`, `"percent"`, `"lines"`)
 
-*Note: For duration metrics where `unit == "seconds"`, `p50` through `mean` are converted to decimal hours before formatting.*
+*Note: For duration metrics where base `unit == "seconds"`, all numeric duration columns (`p50` through `max`) are converted to decimal hours (`%.2f`) and `unit` is emitted as `"hours"`.*
 
 ---
 
@@ -99,6 +99,7 @@ When running any metric command with `--json`:
 ## 5. Markdown Table Contract
 
 When running with `--markdown` or `--md`:
-- Must begin with header row: `| Group | Count | p50 | p75 | p90 | Mean | Min | Max | Unit |`
-- Must include GFM separator line: `|---|---|---|---|---|---|---|---|---|`
-- Values formatted with clean spacing.
+- Default header row (6 columns): `| Group | Count | p50 | p75 | p90 | Mean |` with GFM separator `|---|---|---|---|---|---|`
+- Extended header row when `--percentiles` is enabled (8 columns): `| Group | Count | p50 | p75 | p90 | p95 | p99 | Mean |` with GFM separator `|---|---|---|---|---|---|---|---|`
+- Duration values are formatted with compact human-readable units (`FormatDurationHours`, e.g., `14.2h`, `2.1d`).
+- When `--detailed` is enabled and matching PRs exist, a `#### Matching PRs (N)` GFM table is appended (`| # | State | Author | Created | Title |`).

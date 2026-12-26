@@ -158,6 +158,7 @@ func TestApplyBotPolicy_ModesAndCustomDetection(t *testing.T) {
 	outExclude := metrics.AggregateMetric(prs, "time", "review", metrics.FilterOptions{
 		Bots:     "exclude",
 		BotUsers: "merge-watch",
+		Detailed: true,
 	})
 	if len(outExclude.DetailedPRs) != 2 {
 		t.Fatalf("expected 2 PRs, got %d", len(outExclude.DetailedPRs))

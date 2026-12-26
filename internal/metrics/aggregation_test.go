@@ -410,3 +410,20 @@ func TestAggregateMetricAllDimensionsAndDomains(t *testing.T) {
 		})
 	}
 }
+
+func TestAggregateMetricDetailedFlag(t *testing.T) {
+	prs := []metrics.ProcessedPR{
+		testutil.NewMockPR(testutil.WithNumber(1), testutil.WithTTM(time.Hour)),
+		testutil.NewMockPR(testutil.WithNumber(2), testutil.WithTTM(2*time.Hour)),
+	}
+
+	outDefault := metrics.AggregateMetric(prs, "time", "merge", metrics.FilterOptions{})
+	if outDefault.DetailedPRs != nil {
+		t.Errorf("expected DetailedPRs=nil when Detailed=false, got %d PRs", len(outDefault.DetailedPRs))
+	}
+
+	outDetailed := metrics.AggregateMetric(prs, "time", "merge", metrics.FilterOptions{Detailed: true})
+	if len(outDetailed.DetailedPRs) != 2 {
+		t.Errorf("expected 2 DetailedPRs when Detailed=true, got %d", len(outDetailed.DetailedPRs))
+	}
+}

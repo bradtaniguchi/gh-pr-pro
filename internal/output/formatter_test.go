@@ -213,6 +213,7 @@ func TestTruncate(t *testing.T) {
 		{name: "string shorter than maxLen", input: "short", maxLen: 10, expected: "short"},
 		{name: "string equal to maxLen", input: "exact", maxLen: 5, expected: "exact"},
 		{name: "string longer than maxLen", input: "superlongstring", maxLen: 6, expected: "super…"},
+		{name: "utf8 emoji string truncated on rune boundary", input: "🚀🔥✨ feat: ship", maxLen: 5, expected: "🚀🔥✨ …"},
 	}
 
 	for _, tc := range tests {
@@ -223,4 +224,147 @@ func TestTruncate(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestRenderOutputCSVDurationHours(t *testing.T) {
+	out := metrics.MetricOutput{
+		Domain: "time",
+		Metric: "merge",
+		Summary: metrics.GroupSummary{
+			GroupKey: "Total",
+			Count:    5,
+			P50:      3600,
+			P75:      7200,
+			P90:      14400,
+			P95:      18000,
+			P99:      21600,
+			Mean:     5400,
+			Min:      600,
+			Max:      25000,
+			Unit:     "seconds",
+		},
+	}
+
+	for _, tc := range []struct {
+		format string
+		sep    string
+	}{
+		{format: "csv", sep: ","},
+		{format: "tsv", sep: "\t"},
+	} {
+		t.Run(tc.format, func(t *testing.T) {
+			var buf bytes.Buffer
+			if err := RenderOutput(&buf, out, tc.format); err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			expectedRow := strings.Join([]string{
+				"Total", "5", "1.00", "2.00", "4.00", "5.00", "6.00", "1.50", "0.17", "6.94", "hours",
+			}, tc.sep)
+			if !strings.Contains(buf.String(), expectedRow) {
+				t.Errorf("expected %s output to contain row %q, got:\n%s", tc.format, expectedRow, buf.String())
+			}
+		})
+	}
+}
+
+func TestRenderOutputWithOptionsPercentilesAndDetailed(t *testing.T) {
+	out := metrics.MetricOutput{
+		Domain: "time",
+		Metric: "merge",
+		Summary: metrics.GroupSummary{
+			GroupKey: "Total",
+			Count:    2,
+			P50:      3600,
+			P75:      7200,
+			P90:      14400,
+			P95:      18000,
+			P99:      21600,
+			Mean:     5400,
+			Unit:     "seconds",
+		},
+		Groups: []metrics.GroupSummary{
+			{
+				GroupKey: "2025-01",
+				Count:    2,
+				P50:      3600,
+				P75:      7200,
+				P90:      14400,
+				P95:      18000,
+				P99:      21600,
+				Mean:     5400,
+				Unit:     "seconds",
+			},
+		},
+		DetailedPRs: []metrics.ProcessedPR{
+			testutil.NewMockPR(
+				testutil.WithNumber(7),
+				testutil.WithTitle("🚀 fix | pipe\nnewline title"),
+				testutil.WithAuthor("alice"),
+				testutil.WithState("MERGED"),
+				testutil.WithCreatedAt(time.Date(2025, 1, 10, 0, 0, 0, 0, time.UTC)),
+			),
+		},
+	}
+
+	t.Run("text with percentiles and detailed PRs", func(t *testing.T) {
+		var buf bytes.Buffer
+		if err := RenderOutputWithOptions(&buf, out, "text", RenderOptions{Percentiles: true}); err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		res := buf.String()
+		for _, want := range []string{"p95", "p99", "p95: 5.0h", "p99: 6.0h", "Matching PRs (1):", "#7", "@alice", "🚀 fix | pipe newline title"} {
+			if !strings.Contains(res, want) {
+				t.Errorf("expected text output to contain %q, got:\n%s", want, res)
+			}
+		}
+	})
+
+	t.Run("text without percentiles omits p95 and p99", func(t *testing.T) {
+		var buf bytes.Buffer
+		if err := RenderOutputWithOptions(&buf, out, "text", RenderOptions{Percentiles: false}); err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		res := buf.String()
+		if strings.Contains(res, "p95") || strings.Contains(res, "p99") {
+			t.Errorf("expected default text output to omit p95/p99, got:\n%s", res)
+		}
+	})
+
+	t.Run("markdown with percentiles and escaped detailed PR table", func(t *testing.T) {
+		var buf bytes.Buffer
+		if err := RenderOutputWithOptions(&buf, out, "markdown", RenderOptions{Percentiles: true}); err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		res := buf.String()
+		for _, want := range []string{
+			"| Group | Count | p50 | p75 | p90 | p95 | p99 | Mean |",
+			"| **2025-01** | 2 | 1.0h | 2.0h | 4.0h | 5.0h | 6.0h | 1.5h |",
+			"#### Matching PRs (1)",
+			`| #7 | MERGED | @alice | 2025-01-10 | 🚀 fix \| pipe newline title |`,
+		} {
+			if !strings.Contains(res, want) {
+				t.Errorf("expected markdown output to contain %q, got:\n%s", want, res)
+			}
+		}
+	})
+
+	t.Run("json omits prs when DetailedPRs is nil and includes prs when populated", func(t *testing.T) {
+		var bufDetailed bytes.Buffer
+		if err := RenderOutput(&bufDetailed, out, "json"); err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if !strings.Contains(bufDetailed.String(), `"prs": [`) {
+			t.Errorf("expected detailed JSON to include prs array, got:\n%s", bufDetailed.String())
+		}
+
+		compact := out
+		compact.DetailedPRs = nil
+		var bufCompact bytes.Buffer
+		if err := RenderOutput(&bufCompact, compact, "json"); err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if strings.Contains(bufCompact.String(), `"prs"`) {
+			t.Errorf("expected compact JSON to omit prs key, got:\n%s", bufCompact.String())
+		}
+	})
 }
